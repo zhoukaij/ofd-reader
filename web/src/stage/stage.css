@@ -1,0 +1,1070 @@
+/* 起源于 tools/extract-stage.mjs 自 static/stage.html 的抽取，
+   之后是在本文件上继续维护的（static/stage.html 已落后，重跑抽取会覆盖）。
+   要调视觉，改这里。 */
+/* ============================================================
+   OFD 阅读器 STAGE —— 把公文放进一个三维场景里阅读
+   纸是真的纸（厚度/投影/受光），空间是真的空间（透视/多页纵深）
+   文字按语义分派不同的动作，字级逐字推进
+   ============================================================ */
+:root{
+  --bg:#06070A; --ink:#E9E6DF; --dim:#9FA3AC; --muted:#6E727C;
+  --gold:#E5B45C; --gold2:#F3D08A; --red:#C0392B; --teal:#5FD0C0;
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.16);
+  --paper:#F7F2E6;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg)}
+body{
+  font:13px/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  color:var(--ink);
+  /* 剧场背景：三道光铺出空间层次 —— 顶上一盏金灯、右下一抹冷青补光、
+     左下一丝暖红余晖。比纯黑多一层"剧场里还有别的东西"的空气感。 */
+  background-image:
+    radial-gradient(1200px 700px at 50% -18%, rgba(229,180,92,.20), transparent 64%),
+    radial-gradient(900px 600px at 82% 118%, rgba(95,208,192,.08), transparent 62%),
+    radial-gradient(700px 500px at 10% 100%, rgba(192,57,43,.09), transparent 62%);
+  animation:stageGlow 18s ease-in-out infinite;
+}
+/* 背景呼吸：整个剧场的灯极缓地明暗起伏，像舞台灯有轻微的电压波动。
+   幅度压得很小，肉眼不觉得"在动"，只觉得画面是活的、不是一张静态贴图。 */
+@keyframes stageGlow{
+  0%,100%{ filter:brightness(1); }
+  50%    { filter:brightness(1.06); }
+}
+
+/* ---------------- 舞台 ---------------- */
+#stage{
+  position:fixed; inset:0; overflow:hidden;
+  perspective:2000px; perspective-origin:50% 46%;
+}
+#world{
+  position:absolute; left:50%; top:50%; width:0; height:0;
+  transform-style:preserve-3d;
+}
+#deck{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d}
+
+/* 一盏顶光 + 地面光池 —— 让纸上"有光"。
+   光柱用 clip-path 切出一个明确的锥形（上窄下宽的梯形），
+   再叠一层柔光漫射 —— 锥形是"光柱的形"，柔光是"光柱的晕"，
+   两道一起才有"聚光灯从上方打下来"的体积感。 */
+#beam{
+  position:fixed; left:50%; top:-6vh; width:min(920px,88vw); height:118vh;
+  transform:translateX(-50%); pointer-events:none; z-index:1; opacity:.5;
+  background:linear-gradient(180deg,
+    rgba(255,240,206,.42) 0%,
+    rgba(255,238,205,.20) 30%,
+    rgba(255,238,205,.05) 62%,
+    rgba(255,238,205,0) 82%);
+  clip-path:polygon(38% 0, 62% 0, 100% 100%, 0 100%);
+  filter:blur(14px); mix-blend-mode:screen;
+}
+/* 光柱中心一道更亮更窄的"芯"：让顶光有方向，纸面上落一个亮点 */
+#beam::after{
+  content:""; position:absolute; left:50%; top:0; width:min(300px,26vw); height:100%;
+  transform:translateX(-50%);
+  background:linear-gradient(180deg, rgba(255,246,220,.48) 0%, rgba(255,246,220,.16) 38%, rgba(255,246,220,0) 70%);
+  filter:blur(8px);
+}
+#pool{
+  position:fixed; left:50%; bottom:-16vh; width:min(1100px,96vw); height:52vh;
+  transform:translateX(-50%); pointer-events:none; z-index:1;
+  background:
+    radial-gradient(closest-side, rgba(229,180,92,.18), rgba(229,180,92,.06) 56%, transparent 80%),
+    radial-gradient(46% 62% at 50% 44%, rgba(255,236,198,.12), transparent 74%);
+  filter:blur(20px);
+}
+#vignette{
+  position:fixed; inset:0; pointer-events:none; z-index:30;
+  background:radial-gradient(115% 88% at 50% 46%, transparent 34%, rgba(2,3,5,.42) 72%, rgba(2,3,5,.86) 100%);
+}
+#grain{
+  position:fixed; inset:0; pointer-events:none; z-index:31; opacity:.045; mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.86' numOctaves='3'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='.55'/></svg>");
+}
+#dust{position:fixed;inset:0;pointer-events:none;z-index:2}
+
+/* ---------------- 全屏冲击层（翻页速度线 / 白闪 / 冲击环） ----------------
+   这一层不参与 3D：它是"镜头"上的东西，压在暗角之上，才不被暗角一起吃掉。 */
+#fx{position:fixed;inset:0;pointer-events:none;z-index:32;overflow:hidden}
+/* "跃迁"速度线：从纸心向外发散的锥形条纹，只在翻页中段出现一下。
+   之前试过竖条平铺 —— 满屏雨丝，像故障不像速度，已废弃。 */
+#rush{
+  position:absolute;inset:-30%;opacity:0;
+  background:repeating-conic-gradient(from 0deg at 50% 47%,
+    rgba(255,235,196,0) 0deg 3.4deg,
+    rgba(255,238,205,.55) 3.4deg 3.85deg,
+    rgba(255,235,196,0) 3.85deg 7.4deg);
+  -webkit-mask-image:
+    radial-gradient(closest-side at 50% 47%, transparent 38%, rgba(0,0,0,.5) 66%, #000 92%),
+    linear-gradient(90deg, #000 0%, rgba(0,0,0,.34) 30%, rgba(0,0,0,.34) 70%, #000 100%);
+          mask-image:
+    radial-gradient(closest-side at 50% 47%, transparent 38%, rgba(0,0,0,.5) 66%, #000 92%),
+    linear-gradient(90deg, #000 0%, rgba(0,0,0,.34) 30%, rgba(0,0,0,.34) 70%, #000 100%);
+  -webkit-mask-composite:source-in; mask-composite:intersect;
+  mix-blend-mode:screen; will-change:opacity,transform;
+}
+/* 章节提示：一条金线从标题右端射穿到画面右缘 + 一个空心大号章序。
+   纸上的动作用"字"来做，纸上做不了的（出界）交给这条线 —— 这是全片唯一的"字幕级"动作。 */
+#chap{position:absolute;inset:0;opacity:0;pointer-events:none}
+#chapLine{
+  position:absolute;height:2px;transform-origin:0 50%;width:0;
+  background:linear-gradient(90deg, rgba(255,228,170,.95), rgba(229,180,92,.35) 58%, rgba(229,180,92,0));
+  box-shadow:0 0 18px rgba(229,180,92,.45);
+}
+#chapNo{
+  position:absolute;right:26px;transform:translateY(-50%);
+  font:700 62px/1 "Songti SC",SimSun,serif;letter-spacing:.04em;
+  color:rgba(233,188,104,.72);
+  -webkit-text-stroke:.6px rgba(255,226,170,.5);
+  text-shadow:0 0 30px rgba(229,180,92,.55);
+  opacity:0;
+}
+/* 白闪：从纸心散开的暖白，翻页中点最亮 */
+#flash{
+  position:absolute;inset:-12%;opacity:0;
+  background:radial-gradient(closest-side at 50% 46%, rgba(255,246,226,.85), rgba(255,232,190,.30) 46%, rgba(255,232,190,0) 74%);
+  mix-blend-mode:screen; will-change:opacity;
+}
+/* 冲击环：重物落定（红头压印 / 钤印）时从中心扩出去的一圈 */
+#shock{
+  position:absolute;left:50%;top:50%;width:380px;height:380px;margin:-190px 0 0 -190px;
+  border-radius:50%;opacity:0;border:3px solid rgba(133,80,12,.8);
+  box-shadow:0 0 34px rgba(150,96,16,.30), inset 0 0 34px rgba(150,96,16,.20);
+  mix-blend-mode:multiply; will-change:transform,opacity;
+}
+/* 读数浮出：扫描线扫到哪个数字，画面右缘就浮出一个大号金色读数（HUD 读数感）。
+   它不解释语义，只是把"这个数被读到了"这件事放大给观众看。 */
+#digit{
+  position:absolute; pointer-events:none; opacity:0;
+  font:700 62px/1 "Songti SC",SimSun,serif; color:#FFE0A6;
+  letter-spacing:.01em; white-space:nowrap; transform-origin:0 50%;
+  text-shadow:0 0 30px rgba(229,180,92,.55), 0 2px 12px rgba(0,0,0,.55);
+  will-change:transform,opacity;
+}
+#digit::before{
+  content:""; position:absolute; left:-30px; top:50%; width:24px; height:1px;
+  background:linear-gradient(90deg, rgba(229,180,92,0), rgba(229,180,92,.9));
+  box-shadow:0 0 8px rgba(229,180,92,.5);
+}
+
+/* ---------------- 纸 ---------------- */
+.pg{
+  position:absolute; transform-style:preserve-3d; transform-origin:50% 50%;
+  visibility:hidden; will-change:transform;
+}
+/* 纸的厚度：一层贴在背后 6px 的纸垫，侧看就是"一页纸的边"。
+   亮度跟着 --dim 一起压 —— 否则纸面被压暗，这条边却还是亮的，像贴了张亮片 */
+.pg::before{
+  content:""; position:absolute; inset:0; border-radius:2px;
+  /* 纸的"断面"：右侧 2px 一道暖白裁切边。扇开六页时，光会沿这条边一路排过去，
+     有没有它，一摞纸是"六张图"还是"六片纸"差别就在这里。 */
+  background:
+    linear-gradient(90deg, rgba(255,248,226,0) calc(100% - 2px), rgba(255,248,226,.62) calc(100% - 2px), rgba(255,248,226,.62) 100%),
+    linear-gradient(180deg, rgba(255,248,226,.42) 0 1.5px, rgba(0,0,0,0) 1.5px calc(100% - 1.5px), rgba(120,100,66,.30) calc(100% - 1.5px) 100%),
+    linear-gradient(180deg,#A89D85,#7C745F);
+  transform:translateZ(-6px);
+  opacity:calc(1 - var(--dim, 0) * 1.3);
+  box-shadow:-4px 6px 12px rgba(0,0,0,.5);
+}
+/* 第二层纸边：只有一层"垫纸"时，侧看还是薄薄一片；再来一层错开几像素的断面，
+   静止的纸叠也能看出三四张的厚度。 */
+.pg::after{
+  content:""; position:absolute; inset:0; border-radius:2px;
+  background:linear-gradient(180deg,#9C927C,#6E6757);
+  transform:translate3d(2.5px,3.5px,-12px);
+  opacity:calc(.85 - var(--dim, 0) * .9);
+  box-shadow:2px 8px 18px rgba(0,0,0,.42);
+}
+.sheet{
+  position:absolute; inset:0; border-radius:2px; overflow:hidden;
+  backface-visibility:hidden;   /* 从背面看时不该看到镜像的字，交给 .back */
+  background:
+    radial-gradient(120% 88% at 12% -8%, #FFFDF7 0%, rgba(255,253,247,0) 58%),
+    radial-gradient(96% 76% at 94% 108%, #EBE2CF 0%, rgba(235,226,207,0) 62%),
+    linear-gradient(#F8F3E8,#F2ECDC);
+  box-shadow:
+    0 90px 150px -40px rgba(0,0,0,.96),
+    0 34px 70px -22px rgba(0,0,0,.74),
+    0 10px 26px -8px rgba(0,0,0,.5),
+    inset 0 0 0 1px rgba(255,255,255,.55),
+    inset 1px 0 0 rgba(120,100,66,.10), inset 0 -1px 0 rgba(120,100,66,.16),
+    inset 0 0 90px rgba(180,150,95,.06);
+}
+/* 纸背：从背面看到的是"另一面纸"，不是镜像的正文。
+   没有这一层，扇形铺开时翻到背面的页会漏出反字，一眼假。 */
+.back{
+  position:absolute; inset:0; border-radius:2px;
+  transform:translateZ(-1.2px) rotateY(180deg);
+  backface-visibility:hidden;
+  filter:brightness(calc(1 - var(--dim, 0) * .58));
+  background:
+    radial-gradient(110% 80% at 80% 0%, rgba(255,252,244,.75) 0%, rgba(255,252,244,0) 60%),
+    linear-gradient(165deg,#EDE6D6,#DCD3BF);
+  box-shadow:inset 0 0 70px rgba(140,112,66,.14), inset 0 0 0 1px rgba(255,255,255,.35);
+}
+/* 纸纹 */
+.fiber{
+  position:absolute; inset:0; pointer-events:none; mix-blend-mode:multiply; opacity:.5;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' seed='7'/><feColorMatrix type='saturate' values='0'/></filter><rect width='220' height='220' filter='url(%23f)' opacity='.16'/></svg>");
+}
+/* 纸上浮尘：极缓的一层亮度呼吸，让静止的纸也有"被一盏灯照着"的生命感。
+   幅度压到 1% 内，肉眼几乎察觉不到"动"，只觉纸面是活的而非贴图。
+   暂停收敛（.calm-stage）时撤掉，保证可读。 */
+.dust{
+  position:absolute; inset:0; pointer-events:none; z-index:1; opacity:.0;
+  background:
+    radial-gradient(58% 70% at 32% 26%, rgba(255,255,255,.20), rgba(255,255,255,0) 70%),
+    radial-gradient(46% 60% at 78% 74%, rgba(255,250,232,.14), rgba(255,250,232,0) 72%);
+  mix-blend-mode:screen;
+  animation:dust 7.4s ease-in-out infinite;
+}
+@keyframes dust{
+  0%,100%{opacity:.55; transform:translate3d(0,0,0)}
+  50%{opacity:.72; transform:translate3d(.4%,-.5%,0)}
+}
+/* 暂停收敛后可读态：撤掉纸面浮尘，纸就是一张安静的纸 */
+.calm-stage .dust{animation:none; opacity:0}
+/* 页边受光 + 固定灯下的纸面反光。
+   灯是钉在演播室里的，纸在转，所以高光要在纸面上"反着走"一点（--lx 由 JS 按相机偏航算）。
+   只做一层很柔的径向光，不做硬光带：硬光带压到正文上会把字吃掉。 */
+.sheet::after{
+  content:""; position:absolute; inset:0; pointer-events:none; border-radius:2px;
+  background-image:
+    linear-gradient(105deg, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 8%, rgba(255,255,255,0) 92%, rgba(255,255,255,.3) 100%),
+    radial-gradient(58% 86% at 50% 42%, rgba(255,255,255,.22), rgba(255,255,255,0) 74%);
+  background-size:100% 100%, 210% 100%;
+  background-position:0 0, var(--lx,50%) 0;
+  background-repeat:no-repeat;
+  opacity:.5;
+}
+/* 非当前页压暗 / 翻页掠光 */
+.dim{position:absolute;inset:0;background:#05060A;opacity:0;pointer-events:none;z-index:8;will-change:opacity}
+/* 景深：退到后面的纸轻微虚焦，纵深才成立 */
+.pg.dof .sheet{filter:blur(2.2px) brightness(.82)}
+.pg.dof .pg::before{filter:blur(2px)}
+/* 穿越：镜头推进纸里时给正在穿过的两张纸加运动模糊。
+   没有这一层，"推进"读起来只是"放大"；有了它才是"掠过去"。 */
+.pg.fly .sheet{filter:blur(3.2px) brightness(1.06) saturate(.96)}
+.pg.fly .back{filter:blur(3px) brightness(1.04)}
+.glare{
+  position:absolute;inset:-10%;pointer-events:none;z-index:9;opacity:0;
+  background:linear-gradient(102deg, transparent 34%, rgba(255,240,205,.55) 46%, rgba(255,255,255,.9) 50%, rgba(255,240,205,.45) 54%, transparent 66%);
+  background-size:280% 100%; mix-blend-mode:screen;
+}
+/* 落笔头：当前正在"写"的那个字下面一点墨晕，段落才有被刻上去的手感 */
+.spark{
+  position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;
+  pointer-events:none;z-index:6;opacity:0;mix-blend-mode:multiply;
+  background:radial-gradient(closest-side, rgba(86,62,26,.20), rgba(86,62,26,.09) 44%, rgba(86,62,26,0) 78%);
+  filter:blur(3px);
+}
+/* 每段起手时掠过纸面的一道光（只为"这一段开始了"服务，不做装饰） */
+.sheen{
+  position:absolute; inset:-14%; pointer-events:none; z-index:5; opacity:0;
+  background:linear-gradient(101deg,
+    rgba(58,44,24,0) 30%, rgba(58,44,24,.07) 40%,
+    rgba(58,44,24,.16) 50%, rgba(58,44,24,.07) 60%, rgba(58,44,24,0) 70%);
+  transform:translateX(-118%); will-change:transform,opacity;
+}
+/* 阅读焦点柔光 */
+.focus{
+  position:absolute; pointer-events:none; z-index:1; opacity:0; border-radius:50%;
+  background:radial-gradient(closest-side, rgba(229,180,92,.22), rgba(229,180,92,.07) 52%, transparent 78%);
+  filter:blur(14px); transition:opacity .5s ease;
+}
+
+/* ---------------- 文字 ---------------- */
+.seg{
+  position:absolute; white-space:pre; line-height:1; color:#1B1D23;
+  transform-origin:0 50%; z-index:3;
+  text-rendering:optimizeLegibility;
+}
+.seg .ch{display:inline-block;white-space:pre;transform-origin:50% 60%}
+/* 纸上的字是正文，不是海报：光标是 I 形，可以拖选摘句 / 复制。
+   播放停在这里之外——选字只选字（见 engine 的 selectstart 与播放条）。 */
+#stage .seg{cursor:text}
+#stage .seg .ch{user-select:text;-webkit-user-select:text}
+.ch.num{}
+/* 关键数据：像被荧光笔扫过一样加深，不是换个颜色了事。
+   P0-2 借鉴对方"字闪烁克制化"：原来 scale(1.22) 在密集公文里像字跳出来，
+   改成 1.04 的轻提 + 暖金光晕 + 2% 暖底 —— 观感是"被照亮"，不是"被弹出"。 */
+.ch.hl{
+  color:#8A3E06 !important;
+  background-image:linear-gradient(180deg, rgba(255,255,255,0) 58%, rgba(233,178,74,.55) 58%, rgba(233,178,74,.40) 96%, rgba(255,255,255,0) 96%);
+  background-repeat:no-repeat; background-position:0 0; background-size:100% 100%;
+  animation:numPop .62s cubic-bezier(.2,1.5,.4,1) both;
+}
+@keyframes numPop{
+  0%  {transform:scale(1);    text-shadow:none}
+  42% {transform:scale(1.04) translateY(-.5px); text-shadow:0 0 10px rgba(229,180,92,.85), 0 0 18px rgba(229,180,92,.35)}
+  100%{transform:scale(1);    text-shadow:none}
+}
+
+/* 标题金线 / 章节竖标 */
+.rule{
+  position:absolute; height:2px; border-radius:2px; z-index:2; transform-origin:0 50%;
+  background:linear-gradient(90deg, rgba(229,180,92,.95), rgba(229,180,92,.15));
+  box-shadow:0 0 12px rgba(229,180,92,.55);
+  width:0; opacity:0;
+}
+.rule.v{width:3px;height:0;transform-origin:50% 0;border-radius:2px;
+  background:linear-gradient(180deg, rgba(229,180,92,.95), rgba(229,180,92,.05));}
+
+/* 扫描线（数据检阅）：一条亮线 + 上方一片渐隐的光，扫过时读得出"在检" */
+.scan{
+  position:absolute; left:0; right:0; height:2px; z-index:6; opacity:0; pointer-events:none;
+  background:linear-gradient(90deg, transparent, rgba(229,180,92,.35) 10%, rgba(255,232,176,1) 50%, rgba(229,180,92,.35) 90%, transparent);
+  box-shadow:0 0 30px 8px rgba(229,180,92,.30);
+}
+.scan::before{
+  content:""; position:absolute; left:0; right:0; bottom:0; height:74px;
+  background:linear-gradient(0deg, rgba(229,180,92,.16), rgba(229,180,92,0));
+  filter:blur(6px);
+}
+/* 光刃底下压一道 1px 的暗边：只有亮线时它像贴上去的，有了暗边才有"厚度" */
+.scan::after{
+  content:""; position:absolute; left:0; right:0; top:2px; height:1px;
+  background:linear-gradient(90deg, transparent, rgba(92,62,20,.34) 50%, transparent);
+}
+
+/* 朱批：红笔划线（SVG path，靠 pathLength 归一化做"写出来"）+ 页边竖排批注。
+   这是全片唯一的"人"的痕迹 —— 光有光和字是机器在演，有红笔才是有人看过。 */
+.mark{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:7}
+
+/* 剧本点名的批注层（pen / ring / seal4 / gong / ink / beam）。
+   和 .mark 的区别：这一层的每一笔都对应剧本里的一幕，位置、时机、作用文字
+   都能在右栏改；.mark 那套是引擎自动铺的氛围，已停用。 */
+.sdeco{position:absolute;left:0;top:0;pointer-events:none;opacity:0;z-index:9}
+.sdeco svg{position:absolute;left:0;top:0;overflow:visible}
+.sdeco-pen svg path,
+.sdeco-ring svg path{
+  fill:none; stroke:#B2271B; stroke-width:2.6; stroke-linecap:round;
+  opacity:.92; vector-effect:non-scaling-stroke;
+}
+.sd-mc{
+  position:absolute; pointer-events:none; opacity:0;
+  writing-mode:vertical-rl; text-orientation:upright;
+  font-family:"Kaiti SC",KaiTi,STKaiti,KaiTi_GB2312,"Songti SC",SimSun,serif;
+  font-weight:700; color:#B2271B; letter-spacing:.16em; line-height:1.05;
+  text-shadow:0 0 1px rgba(178,39,27,.4);
+}
+.sd-seal4,.sd-gong{position:absolute;opacity:0;mix-blend-mode:multiply;transform-origin:50% 50%}
+.sd-seal4 svg,.sd-gong svg{width:100%;height:100%;display:block;position:static}
+/* 检阅光带：纸上不能用 screen 混合 —— 米色纸本来就亮，screen 一叠就看不见了。
+   直接用半透明暖金压在纸面上，靠一层柔光晕出"扫过"的感觉。 */
+.sd-beam{
+  position:absolute; height:34px; margin-top:-17px; opacity:0; pointer-events:none;
+  background:linear-gradient(180deg,
+    rgba(229,180,92,0) 0%, rgba(240,196,120,.34) 36%,
+    rgba(255,226,158,.78) 50%, rgba(240,196,120,.34) 64%, rgba(229,180,92,0) 100%);
+  box-shadow:0 0 18px rgba(255,214,140,.5);
+  filter:blur(1px);
+}
+/* 泼墨：几层实心椭圆叠出墨团，靠 blur 化边（不用 SVG 渐变，动态插入时可能空填充） */
+.sdeco-ink svg{filter:blur(3px) saturate(.85); mix-blend-mode:multiply}
+/* 选字模式：纸上跨成十字光标，段落悬停的那一句整句浮起 */
+body.stage-picking .sheet{cursor:crosshair}
+.ch.pk-hl{
+  background:rgba(229,180,92,.26);
+  box-shadow:inset 0 0 0 1px rgba(229,180,92,.55);
+  border-radius:2px;
+}
+.pickbar{
+  position:fixed; left:50%; top:20px; transform:translateX(-50%); z-index:80;
+  display:flex; align-items:center; gap:10px; padding:9px 18px; border-radius:999px;
+  background:rgba(16,18,24,.88); border:1px solid rgba(229,180,92,.36);
+  color:#EDE6D8; font-size:12px; letter-spacing:.02em;
+  box-shadow:0 16px 40px rgba(0,0,0,.55); backdrop-filter:blur(10px);
+}
+.pickbar b{color:#E5B45C;font-weight:600}
+.pickbar em{font-style:normal;color:#8C8578;font-size:11px}
+
+.mark path{
+  fill:none; stroke:#B2271B; stroke-width:2.6; stroke-linecap:round;
+  opacity:.92; vector-effect:non-scaling-stroke;
+}
+.mc{
+  position:absolute; pointer-events:none; z-index:7; opacity:0;
+  writing-mode:vertical-rl; text-orientation:upright;
+  font-family:"Kaiti SC",KaiTi,STKaiti,KaiTi_GB2312,"Songti SC",SimSun,serif;
+  font-weight:700; color:#B2271B; letter-spacing:.16em; line-height:1.05;
+  text-shadow:0 0 1px rgba(178,39,27,.4);
+}
+/* 打字机光标：只给"标题类"用，正文不配光标，否则像在打字机里看文档 */
+.caret{
+  position:absolute; width:2.5px; z-index:6; opacity:0; pointer-events:none; border-radius:1px;
+  background:linear-gradient(180deg, rgba(255,236,190,.06), #FFE8B4 20%, #FFF4DA 80%, rgba(255,236,190,.06));
+  box-shadow:0 0 12px rgba(255,212,138,.85), 0 0 3px rgba(255,240,200,.95);
+}
+/* 归档封条：收场时六页合拢成一摞，一道朱红封条压下来 */
+.band{
+  position:absolute; left:-7%; right:-7%; top:30%; height:9.5%;
+  z-index:12; opacity:0; pointer-events:none; will-change:transform,opacity;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.045) 0 3px, rgba(0,0,0,.05) 3px 6px),
+    linear-gradient(178deg,#B22B20,#8E1D16 46%,#A3251B);
+  box-shadow:0 20px 46px rgba(36,6,3,.5), inset 0 1px 0 rgba(255,222,200,.28), inset 0 -3px 8px rgba(56,8,4,.55);
+  display:flex; align-items:center; justify-content:center;
+}
+.band::before{content:""; position:absolute; inset:5px 8px; border:1px solid rgba(255,226,206,.34)}
+.band span{
+  font:700 clamp(13px,1.75vw,23px)/1 "Songti SC",SimSun,serif; color:#F6E7D2;
+  letter-spacing:.8em; text-indent:.8em; text-shadow:0 2px 7px rgba(50,8,4,.65);
+}
+
+/* 印章 & 钢笔 */
+.seal{position:absolute;z-index:7;pointer-events:none;opacity:0;will-change:transform,opacity}
+.seal svg{width:100%;height:100%;display:block}
+.pen{position:absolute;width:0;height:0;pointer-events:none;z-index:7;opacity:0;
+  filter:drop-shadow(2px 3px 2px rgba(20,15,8,.3))}
+.pen svg{position:absolute;left:-9px;top:-78px;width:24px;height:82px;display:block;
+  transform-origin:7.9px 80.4px;transform:rotate(42deg)}
+.ring{
+  position:absolute;border-radius:50%;border:1.5px solid rgba(190,58,45,.42);z-index:7;
+  pointer-events:none;opacity:0;
+}
+
+/* ---------------- 界面 ----------------
+   顶栏、分镜表、演出编辑这三块是「操作台」，不是舞台本身：
+   走宣纸亮色，与 /console 和右栏编排台同一套令牌、同一套尺度。
+   舞台画面（#stage / #caption / #hud / #endcard / .stage-note）仍然关灯 ——
+   放映厅里只有纸和灯；「怎么放」的控件（顶栏、底部播放条、三块浮层）是操作台。
+   播放条独立成块也是因为这个：播放是操作，不该长在纸面上。
+
+   注意 stage.css 的 :root 把全局令牌压成了暗场（见文件头），
+   所以这几个容器必须把亮值显式再声明一遍，不能指望继承。 */
+header, footer, #cue, #fxPanel, #scLayer{
+  --bg:#ded7c7; --bg2:#f3efe5;
+  --surface:#fbf8f0; --surface-2:#f4f0e6; --sunken:#ece6d9;
+  --raise-1:rgba(70,54,26,.035); --raise-2:rgba(70,54,26,.062); --raise-3:rgba(70,54,26,.095);
+  --line:rgba(70,54,26,.13); --line2:rgba(70,54,26,.22);
+  --gold:#9c6c1a; --gold2:#c89a44;
+  --gold-soft:rgba(156,108,26,.1); --gold-line:rgba(156,108,26,.3);
+  --teal:#237f72; --red:#ae352c;
+  --txt:#23252a; --sub:#54585f; --muted:#6e727a; --dim:#8e929a;
+  /* 只声明 --txt 不会改变继承来的 color（body 是舞台的浅字），必须一起给 */
+  color:var(--txt);
+}
+
+header{
+  position:fixed; left:0; right:0; top:0; height:62px; z-index:40;
+  display:flex; align-items:center; gap:12px; padding:0 22px;
+  background:var(--surface);
+  border-bottom:1px solid var(--line);
+  box-shadow:0 10px 26px -22px rgba(40,30,14,.5);
+}
+.logo{
+  width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:0 0 auto;
+  font-family:"Songti SC","SimSun",serif;font-weight:700;font-size:16px;color:#1a1408;
+  background:linear-gradient(150deg,#F3D08A,#D5A044);
+  box-shadow:0 6px 18px rgba(229,180,92,.3), inset 0 1px 0 rgba(255,255,255,.65);
+}
+.brand{display:flex;flex-direction:column;line-height:1.15}
+.brand b{font-size:13.5px;letter-spacing:.3em;color:var(--txt);font-weight:600}
+.brand span{font-size:10px;letter-spacing:.18em;color:var(--muted);margin-top:3px}
+.grow{flex:1}
+header button{
+  font:inherit;font-size:11.5px;height:29px;color:var(--sub);background:var(--raise-1);
+  border:1px solid var(--line);border-radius:7px;padding:0 11px;cursor:pointer;transition:.18s;
+  display:inline-flex;align-items:center;gap:5px;
+}
+header button:hover{color:var(--txt);background:var(--raise-2);border-color:var(--line2)}
+header button.on{
+  color:#241a07;background:linear-gradient(150deg,#e8be72,#c89a44);
+  border-color:transparent;font-weight:600;
+}
+header button:focus-visible,.speed button:focus-visible,.play:focus-visible{
+  outline:none; box-shadow:0 0 0 2px var(--gold-line);}
+
+/* 右上角页码 + 竖点 */
+#hud{position:fixed;right:24px;top:50%;transform:translateY(-50%);z-index:40;
+  display:flex;flex-direction:column;align-items:center;gap:10px}
+#hud .no{font-family:Consolas,monospace;font-size:13px;color:#fff;letter-spacing:.06em}
+#hud .no span{color:var(--muted);font-size:10px}
+#hud .dots{display:flex;flex-direction:column;gap:7px}
+#hud .dots i{width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.16);transition:.3s}
+#hud .dots i.on{background:var(--gold);box-shadow:0 0 9px rgba(229,180,92,.9);transform:scale(1.35)}
+
+/* 左下定场字幕：语义 → 特效 */
+#caption{
+  position:fixed;left:26px;bottom:96px;z-index:40;display:flex;gap:11px;align-items:stretch;
+  opacity:0;transform:translateY(8px);transition:opacity .34s ease,transform .34s ease;
+  max-width:min(560px,52vw);pointer-events:none;
+}
+#caption.on{opacity:1;transform:none}
+#caption .bar{width:2px;border-radius:2px;background:var(--gold);flex:0 0 auto;
+  box-shadow:0 0 12px rgba(229,180,92,.7)}
+#caption .body{display:flex;flex-direction:column;gap:3px}
+#caption .row1{display:flex;align-items:center;gap:8px}
+#capKind{font-size:10.5px;letter-spacing:.18em;padding:1px 7px;border-radius:4px;
+  border:1px solid currentColor;opacity:.95}
+#capFx{font-size:15px;font-weight:600;color:#fff;letter-spacing:.04em}
+#capWhy{font-size:11.5px;color:var(--dim);line-height:1.55}
+#capMeta{font-size:10.5px;color:var(--muted);font-family:Consolas,monospace;letter-spacing:.03em}
+
+/* 底部控制条 —— 独立的一块操作条，不再是一条压在画面下缘的暗色渐变。
+   播放/暂停只在这里：纸面可以放心拖选文字，不会被当成"点了一下纸"。 */
+footer{
+  position:fixed;left:24px;right:24px;bottom:16px;height:58px;z-index:40;
+  display:flex;align-items:center;gap:14px;padding:0 14px;
+  background:var(--surface);
+  border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 20px 44px -30px rgba(40,30,14,.6), inset 0 1px 0 rgba(255,255,255,.8);
+  transition:right .34s cubic-bezier(.3,.9,.3,1);
+}
+.play{
+  height:32px;border-radius:999px;border:none;cursor:pointer;flex:0 0 auto;padding:0 13px 0 11px;
+  display:inline-flex;align-items:center;gap:6px;
+  font:inherit;font-size:11.5px;font-weight:600;letter-spacing:.02em;
+  background:linear-gradient(150deg,#F3D08A,#D5A044);color:#241a07;
+  box-shadow:0 8px 18px -10px rgba(180,132,44,.9), inset 0 1px 0 rgba(255,255,255,.6);
+  transition:.18s;
+}
+.play .ico{font-size:9.5px;line-height:1}
+.play .lbl{line-height:1}
+.play:hover{filter:brightness(1.04)}
+.play.on{background:linear-gradient(150deg,#3c3f47,#23252b);color:#F5EFE2;
+  box-shadow:0 8px 18px -12px rgba(20,18,14,.9), inset 0 1px 0 rgba(255,255,255,.12)}
+#rail{flex:1;height:22px;position:relative;display:flex;align-items:center;cursor:pointer}
+#rail::before{content:"";position:absolute;left:0;right:0;height:3px;border-radius:3px;background:rgba(70,54,26,.14);transition:.2s}
+#rail:hover::before{height:4px;background:rgba(70,54,26,.22)}
+#railFill{position:absolute;left:0;height:3px;border-radius:3px;width:0;
+  background:linear-gradient(90deg,#c08f34,#9c6c1a)}
+#rail:hover #railFill{height:4px}
+#ticks{position:absolute;inset:0}
+#ticks i{position:absolute;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;
+  background:#cfc4ac;border:1px solid rgba(70,54,26,.16);transition:.2s}
+#ticks i.on{background:var(--gold);border-color:transparent;box-shadow:0 0 0 2px rgba(156,108,26,.16)}
+.time{font-family:Consolas,monospace;font-size:10.5px;color:var(--sub);min-width:92px;text-align:right;flex:0 0 auto}
+.speed{display:flex;gap:3px;flex:0 0 auto}
+.speed button{font:inherit;font-size:10.5px;height:24px;padding:0 8px;border-radius:6px;cursor:pointer;
+  border:1px solid var(--line);background:transparent;color:var(--muted);transition:.15s}
+.speed button:hover{color:var(--txt);background:var(--sunken)}
+.speed button.on{color:var(--gold);border-color:var(--gold-line);background:var(--gold-soft)}
+/* 3D 舞台按页阅读：不进全屏阅读器，直接停住、切页、全文可读 */
+#stagePager{display:flex;align-items:center;gap:5px;flex:0 0 auto;padding-left:12px;
+  border-left:1px solid var(--line)}
+#stagePager button{font:inherit;font-size:10.5px;height:25px;padding:0 9px;border-radius:6px;cursor:pointer;
+  border:1px solid var(--line);background:var(--sunken);color:var(--sub);transition:.15s}
+#stagePager button:hover:not(:disabled){color:var(--txt);border-color:var(--line2);background:#e6dfd0}
+#stagePager button:disabled{opacity:.35;cursor:default}
+#stagePager .pg{min-width:44px;text-align:center;font:10.5px Consolas,monospace;color:var(--gold)}
+/* 窄一点（右栏还占着 392）时先把页码让出去：翻页还有 PageUp / PageDown，
+   进度条被压成一条线才是真的没法用。 */
+@media (max-width:1180px){
+  #stagePager{display:none}
+}
+
+/* 分镜表 */
+#cue{
+  position:fixed;right:0;top:0;bottom:0;width:352px;z-index:45;transform:translateX(100%);
+  transition:transform .42s cubic-bezier(.3,.9,.3,1);
+  background:var(--bg2);border-left:1px solid var(--line2);
+  box-shadow:-28px 0 64px -30px rgba(40,30,14,.34);
+  display:flex;flex-direction:column;
+}
+#cue.on{transform:none}
+#cue .hd{padding:20px 18px 12px;border-bottom:1px solid var(--line)}
+#cue .hd b{font-size:12px;letter-spacing:.22em;color:var(--txt)}
+#cue .hd p{margin:6px 0 0;font-size:11px;color:var(--muted);line-height:1.6}
+#cueList{flex:1;overflow:auto;padding:10px 10px 26px}
+#cue .pg-title{font-size:10.5px;letter-spacing:.18em;color:var(--gold);margin:16px 8px 6px}
+#cue .it{display:flex;gap:9px;padding:6px 8px;border-radius:7px;cursor:pointer;align-items:flex-start;transition:.16s}
+#cue .it:hover{background:var(--raise-2)}
+#cue .it.on{background:var(--gold-soft);box-shadow:inset 2px 0 0 var(--gold)}
+#cue .it .k{font-size:10px;padding:0 5px;border-radius:6px;border:1px solid currentColor;flex:0 0 auto;margin-top:2px}
+#cue .it .t{flex:1 1 0;min-width:0;font-size:11.5px;color:var(--txt);line-height:1.5;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cue .it .f{flex:0 0 auto;font-size:10px;color:var(--muted);font-family:Consolas,monospace;margin-left:4px}
+
+/* P1 特效面板：右侧抽屉，改"每一类语义块怎么演"。只改动作，不改文本与数字。 */
+#fxPanel{
+  position:fixed;right:0;top:0;bottom:0;width:396px;z-index:46;transform:translateX(100%);
+  transition:transform .42s cubic-bezier(.3,.9,.3,1);
+  background:var(--bg2);border-left:1px solid var(--line2);
+  box-shadow:-28px 0 64px -30px rgba(40,30,14,.34);
+  display:flex;flex-direction:column;
+}
+#fxPanel.on{transform:none}
+#fxPanel .hd{padding:20px 18px 12px;border-bottom:1px solid var(--line)}
+#fxPanel .hd b{font-size:12px;letter-spacing:.22em;color:var(--txt)}
+#fxPanel .hd p{margin:6px 0 0;font-size:11px;color:var(--muted);line-height:1.6}
+#fxBody{flex:1;overflow:auto;padding:12px 16px 30px}
+#fxBody .grp{margin:0 0 18px}
+#fxBody .grp>h4{margin:0 0 8px;font-size:11.5px;letter-spacing:.16em;color:var(--gold);font-weight:500}
+#fxBody .row{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;border-bottom:1px solid var(--raise-1)}
+#fxBody .row:hover{background:var(--raise-1)}
+#fxBody .row .nm{flex:0 0 76px;font-size:11.5px;color:var(--txt)}
+#fxBody .row .fxs{display:flex;gap:4px;flex-wrap:wrap}
+#fxBody .row .fxs button{
+  font:inherit;font-size:10.5px;padding:3px 7px;border-radius:6px;cursor:pointer;
+  border:1px solid var(--line);background:var(--raise-1);color:var(--sub);transition:.15s;
+}
+#fxBody .row .fxs button:hover{color:var(--txt);border-color:var(--line2);background:var(--raise-2)}
+#fxBody .row .fxs button:focus-visible{outline:2px solid var(--gold-line);outline-offset:1px}
+#fxBody .row .fxs button.on{color:#241a07;background:linear-gradient(150deg,#e8be72,#c89a44);border-color:transparent;font-weight:600}
+#fxBody .hintline{font-size:10.5px;color:var(--muted);line-height:1.7;margin:4px 0 12px}
+#fxBody input[type=range]{width:100%;accent-color:var(--gold)}
+#fxBody .slider-val{font-family:Consolas,monospace;color:var(--gold);font-size:11px}
+#fxPanel .ft{padding:12px 16px;border-top:1px solid var(--line);display:flex;gap:8px}
+#fxPanel .ft button{
+  flex:1;font:inherit;font-size:11.5px;height:34px;border-radius:7px;cursor:pointer;
+  border:1px solid var(--line);background:var(--raise-2);color:var(--txt);transition:.15s;
+}
+#fxPanel .ft button:hover{color:var(--txt);background:var(--raise-3);border-color:var(--line2)}
+#fxPanel .ft button:focus-visible{outline:2px solid var(--gold-line);outline-offset:1px}
+
+/* 首尾遮罩 */
+#fade{position:fixed;inset:0;background:#05060A;z-index:60;pointer-events:none;opacity:1}
+#endcard{
+  position:fixed;inset:0;z-index:62;display:flex;align-items:flex-end;justify-content:center;
+  padding-bottom:6vh;pointer-events:none;opacity:0;
+  transition:opacity .8s ease;text-align:center;
+}
+#endcard.on{opacity:1}
+/* 结束卡压在下三分之一：纸还留在画面上半部分，字不能盖在纸上（白字压白纸=看不见） */
+#endcard .veil{position:absolute;inset:0;background:linear-gradient(0deg, rgba(3,4,7,.94) 0%, rgba(3,4,7,.62) 24%, rgba(3,4,7,0) 56%)}
+#endcard .card{
+  position:relative;text-align:center;width:min(640px,86vw);
+  transform:translateY(18px);opacity:0;
+  transition:transform .9s cubic-bezier(.2,.8,.2,1) .15s, opacity .8s ease .15s;
+}
+#endcard.on .card{transform:none;opacity:1}
+/* 归档朱印：先重后轻落下来，像真盖了一下 —— 这是整套收尾唯一的"动作" */
+#endcard .eyebrow{
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  font:10px/1.4 Consolas,"SFMono-Regular",monospace;letter-spacing:.24em;color:var(--gold);opacity:.9;
+}
+#endcard .seal-dot{
+  display:inline-flex;width:20px;height:20px;align-items:center;justify-content:center;
+  border:1px solid #C0392B;color:#D6503F;border-radius:2px;
+  font:11px/1 "Songti SC","SimSun",serif;letter-spacing:0;font-style:normal;
+  transform:rotate(-7deg) scale(1.8);opacity:0;
+  transition:transform .45s cubic-bezier(.2,1.5,.4,1) .5s, opacity .35s ease .5s;
+}
+#endcard.on .seal-dot{transform:rotate(-7deg) scale(1);opacity:1}
+#endcard .t1{font-family:"Songti SC","SimSun",serif;font-size:38px;letter-spacing:.36em;color:#fff;
+  text-shadow:0 10px 44px rgba(0,0,0,.75);margin:.32em 0 0 .36em}
+#endcard .line{width:68px;height:1px;margin:16px auto 0;
+  background:linear-gradient(90deg,transparent,rgba(229,180,92,.85),transparent)}
+/* 归档信息表：文号/页数/机关/日期取自当前文档，不是套话 */
+#endcard .meta{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;
+  width:min(560px,100%);margin:20px auto 0;
+  border:1px solid rgba(229,180,92,.16);background:rgba(229,180,92,.16);
+}
+#endcard .mi{
+  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  padding:10px 15px;text-align:left;background:rgba(8,9,13,.74);
+}
+#endcard .mi span{flex:none;font-size:10px;letter-spacing:.12em;color:#8E8A83}
+#endcard .mi b{font:12px/1.5 "Songti SC","SimSun",serif;font-weight:400;color:#E8E3D8;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#endcard .t2{margin-top:20px;font-size:10.5px;letter-spacing:.52em;color:var(--gold);opacity:.95;margin-left:.52em;
+  text-shadow:0 2px 14px rgba(0,0,0,.95), 0 0 26px rgba(0,0,0,.8)}
+#endcard .endhint{margin-top:13px;font-size:9.5px;letter-spacing:.14em;color:#736F68}
+#hint{
+  position:fixed;left:50%;bottom:78px;transform:translateX(-50%);z-index:40;
+  font-size:11px;color:var(--muted);letter-spacing:.08em;transition:opacity .6s,background .3s,color .3s;
+  pointer-events:none;white-space:nowrap;
+}
+/* 暂停时提示会压在纸的下缘，必须给它一块底，否则灰字落在米白纸上看不见 */
+#hint.calm{
+  bottom:74px;padding:7px 15px;border-radius:999px;color:#C3C8D1;
+  background:rgba(6,7,10,.78);border:1px solid rgba(255,255,255,.09);
+  box-shadow:0 8px 26px rgba(0,0,0,.5);
+}
+#fps{position:fixed;left:26px;top:70px;z-index:50;font:10px Consolas,monospace;color:#5FD0C0;opacity:.55;display:none}
+
+/* =========================================================================
+   新增层：折角 / 墨滴 / 立体标题 / 小章 / 湿墨 / 目录 / 刻度 / 关键词 / 阅读器
+   原则没变：纸上做纸上的事，纸外做镜头的事，谁都不许抢"读"这件事。
+   ========================================================================= */
+
+/* 折角：翻页时右下角掀起一角。纸的"厚度"只在这 300ms 里露出来一次 */
+.corner{
+  position:absolute; right:0; bottom:0; width:0; height:0; z-index:11;
+  opacity:0; pointer-events:none;
+  clip-path:polygon(0 100%, 100% 0, 100% 100%);
+  /* 折角必须有"两层"才立得住：靠近折线的一道暗影 + 卷到背面的亮面。
+     只用一层浅色渐变 = 白纸上的白角，等于没画。 */
+  background:
+    linear-gradient(315deg, rgba(58,42,14,.34) 0 4%, rgba(58,42,14,.12) 16%, rgba(58,42,14,0) 34%),
+    linear-gradient(315deg, #DCCDA9 0%, #F1E7CC 34%, #FFFDF4 100%);
+  filter:drop-shadow(-9px -9px 14px rgba(44,30,8,.5));
+}
+/* 墨滴：开场一滴墨落在纸上、洇开，字从墨里浮出来 */
+.ink{
+  position:absolute; left:50%; top:23%; width:54px; height:54px; margin:-27px 0 0 -27px;
+  z-index:13; opacity:0; pointer-events:none; filter:blur(1.4px);
+  border-radius:46% 54% 57% 43% / 51% 43% 57% 49%;
+  background:radial-gradient(closest-side, #07080B 0%, #12141A 54%, rgba(18,20,26,.5) 80%, rgba(18,20,26,0) 100%);
+}
+/* 标题立体：用"亮边 + 暗影"把字挤出来，不用十几层实心投影 ——
+   实心层多了在纸上就是"打印重影"，放大看像没印好。 */
+.seg.x3 .ch{
+  text-shadow:
+    0 1px 0 rgba(255,255,255,.62),
+    0 2px 0 rgba(126,102,58,.16),
+    0 4px 7px rgba(74,52,16,.22);
+}
+/* 小章「阅」：朱批是"看过"，小章是"认了"。方章、比公章小一半以上，绝不能像公章 */
+.mseal{position:absolute;z-index:8;opacity:0;pointer-events:none;mix-blend-mode:multiply}
+.mseal svg{width:100%;height:100%;display:block}
+/* 湿墨反光：落款刚写完，字迹上掠过一道湿润高光。只给落款 —— 全文都湿就成了滤镜 */
+.wet{
+  position:absolute; left:0; right:0; height:0; z-index:6; opacity:0; pointer-events:none;
+  mix-blend-mode:hard-light; background-size:260% 100%;
+  background-image:linear-gradient(92deg, rgba(255,255,255,0) 24%, rgba(104,80,44,.30) 42%,
+    rgba(255,252,238,.9) 50%, rgba(104,80,44,.30) 58%, rgba(255,255,255,0) 76%);
+}
+/* P0-3 晕染爆发：盖章/数据点亮时，一团墨在目标位置炸开又收拢。
+   借鉴对方的 9 层结构（云+扫光+6 微滴+金框），色板换成我方 token 金/朱。
+   宽块用 fit-content 收拢居中，防止晕染沿整行漫延成一条脏带。 */
+.ifx{
+  /* 零尺寸定位锚点：left/top 就是爆发中心。所有子层用 translate(-50%,-50%) 相对它居中。
+     不能靠 width:fit-content + 子层 left:50% —— 子层全 absolute 时宽度塌陷成 0，会飘到纸角。 */
+  position:absolute; width:0; height:0; z-index:12; opacity:0; pointer-events:none;
+  will-change:opacity;
+}
+.ifx .cloud{
+  position:absolute; left:0; top:0; width:var(--w,200px); height:calc(var(--w,200px)*.62);
+  transform:translate(-50%,-50%);
+  border-radius:48% 52% 43% 57% / 55% 44% 56% 45%;
+  background:radial-gradient(closest-side, var(--c1) 0%, var(--c2) 48%, transparent 100%);
+  filter:blur(7px);
+}
+.ifx .sweep{
+  position:absolute; left:0; top:0; width:calc(var(--w,200px)*1.5); height:2px;
+  transform:translate(-50%,-50%);
+  background:linear-gradient(90deg, transparent, var(--c1), transparent); filter:blur(1px);
+}
+.ifx .drop{
+  position:absolute; left:0; top:0; width:4px; height:4px;
+  transform:translate(-50%,-50%);
+  border-radius:50%; background:var(--c2); filter:blur(.6px); opacity:0;
+}
+.ifx .frame{
+  position:absolute; left:0; top:0; width:var(--w,200px); height:calc(var(--w,200px)*.62);
+  transform:translate(-50%,-50%);
+  border:1px solid var(--c1); border-radius:3px; opacity:0;
+}
+.ifx.gold{ --c1:rgba(229,180,92,.9); --c2:rgba(209,156,62,.42); }
+.ifx.red { --c1:rgba(178,39,27,.85); --c2:rgba(178,39,27,.38); }
+.ifx.jade{ --c1:rgba(95,208,192,.85); --c2:rgba(95,208,192,.36); }
+/* keyframes 里必须带上 translate(-50%,-50%)：动画的 transform 会整体覆盖静态样式，
+   忘了写居中前缀就会在 animate 的瞬间跳到纸角（这个坑抓帧才发现）。 */
+@keyframes ifxCloud{
+  0%  {opacity:0; transform:translate(-50%,-50%) scale(.4)}
+  22% {opacity:.9; transform:translate(-50%,-50%) scale(1.04)}
+  100%{opacity:0; transform:translate(-50%,-50%) scale(1.55)}
+}
+@keyframes ifxSweep{
+  0%  {opacity:0; transform:translate(-50%,-50%) scaleX(.2)}
+  18% {opacity:.8; transform:translate(-50%,-50%) scaleX(.7)}
+  100%{opacity:0; transform:translate(-50%,-50%) scaleX(1.25)}
+}
+@keyframes ifxDrop{
+  0%  {opacity:.85; transform:translate(-50%,-50%) scale(1)}
+  100%{opacity:0; transform:translate(calc(-50% + var(--dx,30px)),calc(-50% + var(--dy,-24px))) scale(.3)}
+}
+@keyframes ifxFrame{
+  0%  {opacity:0; transform:translate(-50%,-50%) scale(.86)}
+  30% {opacity:.7; transform:translate(-50%,-50%) scale(1)}
+  100%{opacity:0; transform:translate(-50%,-50%) scale(1.14)}
+}
+.ifx.on{opacity:1}
+.ifx.on .cloud {animation:ifxCloud 1.6s cubic-bezier(.2,.7,.3,1) both}
+.ifx.on .sweep {animation:ifxSweep 1.6s ease-out both}
+.ifx.on .drop  {animation:ifxDrop 1.45s cubic-bezier(.2,.7,.3,1) both}
+.ifx.on .frame {animation:ifxFrame 1.6s ease-out both}
+
+/* 章节目录：进章时浮出，当前章高亮。它是"书签"，不是 HUD */
+#toc{
+  position:fixed; left:26px; top:76px; z-index:40; opacity:0; transform:translateX(-7px);
+  transition:opacity .5s ease, transform .5s ease; pointer-events:none;
+}
+#toc.on{opacity:1;transform:none}
+/* 目录底下垫一层柔和的暗，不然它会和背后那张纸的字叠在一起，两边都读不清 */
+#toc::before{
+  content:""; position:absolute; left:-26px; top:-16px; right:-52px; bottom:-16px; z-index:-1;
+  background:linear-gradient(90deg, rgba(5,6,9,.86), rgba(5,6,9,.6) 58%, rgba(5,6,9,0));
+  border-radius:14px; filter:blur(7px);
+}
+#toc .h{font-size:9px;letter-spacing:.26em;color:#8C919B;margin-bottom:9px}
+#toc .i{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#8E939D;margin:6px 0;
+  transition:color .34s ease, transform .34s ease;text-shadow:0 1px 6px rgba(0,0,0,.8)}
+#toc .i b{font-family:Consolas,monospace;font-size:9px;opacity:.65;font-weight:400}
+#toc .i .ln{width:13px;height:1px;background:currentColor;opacity:.42;transition:all .34s ease}
+#toc .i.on{color:var(--gold);transform:translateX(4px)}
+#toc .i.on .ln{width:24px;opacity:.95;box-shadow:0 0 9px rgba(229,180,92,.75)}
+
+/* 金色刻度尺：把"到 2025 年"从一句话变成纸外的一根尺。
+   位置由 JS 按"纸张左缘"算 —— 它必须落在纸外的暗处，压在纸上就成了页脚装饰。 */
+#gauge{
+  position:fixed; left:70px; bottom:auto; top:60%; z-index:40;
+  width:340px; opacity:0; transition:opacity .34s ease; pointer-events:none;
+}
+#gauge .track{position:relative;height:24px;border-bottom:1px solid rgba(229,180,92,.26)}
+#gauge .tk{position:absolute;bottom:0;width:1px;height:6px;background:rgba(229,180,92,.4)}
+#gauge .tk.maj{height:11px;background:rgba(229,180,92,.72)}
+#gauge .lb{position:absolute;bottom:-15px;transform:translateX(-50%);
+  font:9px Consolas,monospace;color:rgba(229,180,92,.48)}
+#gauge .pt{position:absolute;bottom:0;width:1px;height:23px;
+  background:linear-gradient(0deg, rgba(255,232,176,.95), rgba(255,232,176,0));
+  box-shadow:0 0 12px rgba(255,214,140,.75); transition:left .28s cubic-bezier(.3,1.4,.5,1)}
+#gauge .pt b{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);
+  font:600 15px/1 Consolas,monospace;color:#FFE8B4;text-shadow:0 0 12px rgba(255,200,110,.55)}
+#gauge .cap{position:absolute;right:0;bottom:-15px;font-size:9px;letter-spacing:.16em;
+  color:rgba(229,180,92,.5)}
+
+/* 关键词浮标：与读数浮出同款，但浮的是"词"不是"数" —— 数字证明读过，词说明读到什么 */
+#kw{
+  position:absolute; z-index:33; opacity:0; pointer-events:none;
+  display:flex; align-items:center; gap:8px; white-space:nowrap;
+  font:600 14px/1 "Songti SC",SimSun,serif; color:#D2432F; letter-spacing:.12em;
+  text-shadow:0 0 16px rgba(192,57,43,.55);
+}
+#kw .dot{width:5px;height:5px;border-radius:50%;background:#C0392B;box-shadow:0 0 8px rgba(192,57,43,.75)}
+#kw .ln{width:28px;height:1px;background:linear-gradient(90deg, rgba(192,57,43,.85), rgba(192,57,43,0))}
+
+/* 阅读器：不参与 3D、不参与时间轴。它只做一件事 —— 停下来能像 PDF 一样正常读。
+   演出里那一摞纸是"演"，这里这一摞纸是"文"。 */
+#reader{
+  position:fixed; inset:0; z-index:70; background:#0B0D11;
+  display:flex; flex-direction:column;
+  opacity:0; pointer-events:none; transition:opacity .3s ease;
+}
+#reader.on{opacity:1;pointer-events:auto}
+#rbar{
+  flex:0 0 auto; height:54px; display:flex; align-items:center; gap:14px; padding:0 22px;
+  border-bottom:1px solid rgba(255,255,255,.07);
+  background:linear-gradient(180deg,#101319,#0B0D11);
+}
+#rbar .t{font-size:12px;letter-spacing:.22em;color:#fff}
+#rbar .p{font:11px Consolas,monospace;color:var(--muted);min-width:64px}
+#rbar .grow{flex:1}
+#rbar button{
+  font:inherit;font-size:11.5px;color:var(--dim);background:rgba(255,255,255,.04);
+  border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer;transition:.18s;
+}
+#rbar button:hover{color:#fff;background:rgba(255,255,255,.09)}
+#rbar button.on{color:#0d0f13;background:var(--gold);border-color:var(--gold);font-weight:600}
+/* 正文区 + 右侧批注栏：像 WPS 一样并排，批注绝不压在纸上 */
+#rbody{display:flex;flex:1;min-height:0}
+#rscroll{flex:1;min-width:0;overflow:auto;padding:26px 0 90px;scroll-behavior:smooth;
+  background:radial-gradient(120% 70% at 50% 0%, #16191F 0%, #0B0D11 62%)}
+#rstack{display:flex;flex-direction:column;align-items:center;gap:26px}
+#rstack.two{flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:flex-start;
+  gap:20px;padding:0 22px}
+.rwrap{position:relative;flex:0 0 auto}
+.rpage{position:absolute;left:0;top:0;transform-origin:top left;background:#F7F2E5;
+  box-shadow:0 20px 50px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.07)}
+.rpage .sheet{box-shadow:none}
+.rno{position:absolute;left:50%;transform:translateX(-50%);bottom:-17px;
+  font:9px Consolas,monospace;color:#4E535D;letter-spacing:.1em}
+#reader ::-webkit-scrollbar{width:9px}
+#reader ::-webkit-scrollbar-thumb{background:#2A2F38;border-radius:5px}
+
+/* ---------------- 右侧批注栏：批阅 + 关键点 ---------------- */
+#rnotes{
+  flex:0 0 306px; width:306px; overflow:auto; padding:18px 16px 60px;
+  border-left:1px solid rgba(255,255,255,.07);
+  background:linear-gradient(180deg,#11141A,#0C0E13);
+  scrollbar-width:thin;
+}
+#reader.notes-off #rnotes{display:none}
+#rnotes .nh{
+  display:flex; align-items:baseline; gap:8px; padding:0 2px 12px;
+  border-bottom:1px solid rgba(255,255,255,.07); margin-bottom:14px;
+}
+#rnotes .nh b{font:600 12px/1 "Songti SC",SimSun,serif;color:#E8E4DC;letter-spacing:.14em}
+#rnotes .nh span{font:10px Consolas,monospace;color:var(--muted)}
+#rnotes .np{margin:0 0 22px}
+#rnotes .np>dt{
+  font:10px Consolas,monospace;color:#6C7480;letter-spacing:.1em;
+  padding:0 2px 7px; border-bottom:1px dashed rgba(255,255,255,.08); margin-bottom:9px;
+}
+#rnotes .np.active>dt{color:var(--gold);border-bottom-color:rgba(229,180,92,.34)}
+#rnotes .nc{
+  position:relative; padding:9px 10px 9px 13px; margin:0 0 8px; border-radius:6px;
+  background:rgba(255,255,255,.035); border:1px solid rgba(255,255,255,.06);
+  cursor:pointer; transition:background .18s ease, border-color .18s ease, transform .18s ease;
+}
+#rnotes .nc:hover{background:rgba(255,255,255,.075);border-color:rgba(229,180,92,.38);transform:translateX(-2px)}
+#rnotes .nc.on{background:rgba(229,180,92,.12);border-color:rgba(229,180,92,.55)}
+#rnotes .nc:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+#rnotes .nc .tag{
+  display:inline-block; font:600 9px/1 "Songti SC",SimSun,serif;letter-spacing:.12em;
+  padding:3px 5px; border-radius:3px; margin-right:7px; vertical-align:1px;
+}
+#rnotes .nc.mark .tag{color:#F6E7D2;background:#A3251B}
+#rnotes .nc.num .tag{color:#12141A;background:var(--gold)}
+#rnotes .nc .val{
+  font:600 12px/1.3 "Songti SC",SimSun,serif;color:#EDE7DA;letter-spacing:.04em;
+}
+#rnotes .nc.num .val{color:var(--gold);font-family:Consolas,monospace;font-size:13px}
+#rnotes .nc .ex{
+  display:block; margin-top:6px; font:10.5px/1.6 "Songti SC",SimSun,serif;
+  color:#8B929C; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+#rnotes .empty{font:11px/1.7 "Songti SC",SimSun,serif;color:#6C7480;padding:6px 2px}
+@media(max-width:1180px){#rnotes{display:none}}
+#vignette,#grain,#beam,#pool{transition:opacity .45s ease}
+
+/* ---------------- 阅读器：翻页动画 + 文段 hover ---------------- */
+/* 翻页：阅读器是自上而下的纸叠，所以卷页绕"上缘"翻，不是绕左右缘。
+   blade 里放当前页的克隆（有字），翻过去的是"有内容的纸"而非空色块。 */
+#flip{
+  position:absolute; left:0; top:0; z-index:80; pointer-events:none;
+  perspective:1400px; opacity:0;
+}
+#flip.on{opacity:1}
+#flip .blade{
+  position:absolute; left:0; top:0; width:100%; height:100%;
+  transform-origin:50% 0%; transform-style:preserve-3d;
+  backface-visibility:hidden; will-change:transform;
+}
+/* 翻过去的这一页：正面是当前页，背面是下一页的镜像。
+   用两层 .face 各放一份克隆，rotateX 翻转背面。 */
+#flip .blade .face{
+  position:absolute; inset:0; backface-visibility:hidden; overflow:hidden;
+  background:#F7F2E5;
+}
+#flip .blade .face.bk{ transform:rotateX(180deg); background:#EAE1CC; }
+/* 卷页在下层投下的阴影：从上缘往下渐隐 */
+#flip .shadow{
+  position:absolute; left:0; top:0; width:100%; height:100%;
+  transform-origin:50% 0%;
+  background:linear-gradient(180deg, rgba(0,0,0,.30), rgba(0,0,0,.06) 58%, rgba(0,0,0,0) 82%);
+  filter:blur(4px);
+}
+@keyframes flipBlade{
+  0%   { transform:rotateX(0deg); }
+  58%  { transform:rotateX(-76deg); }
+  100% { transform:rotateX(-180deg); }
+}
+@keyframes flipBladeBack{
+  0%   { transform:rotateX(180deg); }
+  42%  { transform:rotateX(76deg); }
+  100% { transform:rotateX(0deg); }
+}
+#flip.on .blade{ animation:flipBlade .68s cubic-bezier(.42,.08,.25,1) both; }
+#flip.on .blade.backward{ animation:flipBladeBack .68s cubic-bezier(.42,.08,.25,1) both; }
+#flip.on .shadow{ animation:flipBlade .68s cubic-bezier(.42,.08,.25,1) both; }
+#flip.on .shadow.backward{ animation:flipBladeBack .68s cubic-bezier(.42,.08,.25,1) both; }
+
+/* 阅读纸张：收敛纸面反光与纤维，字才是主角 */
+.rpage .sheet::after{opacity:.16}
+.rpage .fiber{opacity:.20}
+.rpage .seg{text-shadow:none}
+
+/* 文段 hover：一个文段（哪怕跨多行）只出一块聚光，不是每行一条框。
+   聚光块贴在纸面文字下方，一次只有一块，左缘一条细金线当锚点 —— 看得出"整段被选中"。 */
+#reader .rseg{ cursor:pointer }
+.rspot{
+  position:absolute; z-index:2; pointer-events:none; opacity:0;
+  border-radius:3px;
+  background:linear-gradient(90deg, rgba(229,180,92,.20), rgba(229,180,92,.08) 84%, rgba(229,180,92,0));
+  box-shadow:inset 2px 0 0 rgba(178,39,27,.55);
+  transition:opacity .18s ease, left .18s ease, top .18s ease, width .18s ease, height .18s ease;
+}
+.rspot.on{opacity:1}
+/* 从右侧批注栏点回来时，聚光多闪一下，明确"跳到这一段" */
+.rspot.pin{box-shadow:inset 2px 0 0 rgba(178,39,27,.95), 0 0 26px rgba(229,180,92,.24)}
+
+/* 语义信息放在顶栏，不悬在纸上 —— 任何浮层压正文都是错的 */
+#rsema{
+  font:11px/1.4 "Songti SC",SimSun,serif; color:var(--muted);
+  max-width:38vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  transition:color .18s ease;
+}
+#rsema.on{color:var(--gold)}
+
+/* 暂停态（不打开阅读器、直接在 3D 纸上悬停）也要能 hover 文段：
+   给舞台里的 seg 一个极淡的悬停反馈，但只在收敛可读时生效，演出中不干扰。 */
+.calm-stage #stage .seg{ transition:background-color .22s ease; }
+.calm-stage #stage .seg:hover{
+  background-color:rgba(229,180,92,.26);
+  box-shadow:0 0 0 1px rgba(229,180,92,.30);
+  border-radius:3px;
+}
+
+/* ---------------- 编排层：装置页的剧本在舞台上的入口 ----------------
+   原来装置页编排出的 14 幕，舞台完全不知道，两边各演各的。
+   这里给舞台一个可展开的幕表：看得到每一幕落在哪段、为什么这么演，点一条直接跳过去。 */
+/* 舞台右上的「编排 N 幕」浮标 + 幕表。
+   它是一张可以摊开的工作表（点一条跳一幕），不是演出读数，
+   所以跟着工作界面走宣纸亮色；位置也往下让一档，别贴着顶栏下沿，
+   否则亮顶栏底下挂一个暗胶囊，看起来像两块界面没对齐。 */
+#scLayer{position:fixed;right:18px;top:74px;z-index:70;font-family:var(--mono,"Consolas",monospace)}
+#scLayer .scBtn{
+  display:flex;align-items:center;margin-left:auto;height:28px;padding:0 12px;
+  border-radius:999px;cursor:pointer;
+  border:1px solid var(--gold-line);background:var(--surface);color:var(--gold);
+  font:11.5px/1 var(--ui);letter-spacing:.04em;
+  box-shadow:0 2px 10px -6px rgba(40,30,14,.45);
+  transition:.18s;
+}
+#scLayer .scBtn:hover{background:var(--gold-soft);border-color:var(--gold)}
+#scLayer .scPanel{
+  display:none;margin-top:8px;width:268px;max-height:62vh;overflow:auto;
+  border:1px solid var(--line2);border-radius:9px;
+  background:var(--surface);
+  box-shadow:0 2px 4px rgba(72,56,28,.08), 0 14px 30px -12px rgba(72,56,28,.24);
+}
+#scLayer.on .scPanel{display:block}
+#scLayer .scHd{
+  padding:9px 11px;border-bottom:1px solid var(--line);
+  font:11.5px/1 var(--ui);color:var(--txt);letter-spacing:.1em;
+}
+#scLayer .scHd span{float:right;color:var(--muted)}
+#scLayer .scIt{
+  display:flex;gap:7px;align-items:baseline;padding:7px 10px;cursor:pointer;
+  border-bottom:1px solid var(--raise-1);
+}
+#scLayer .scIt:hover{background:var(--gold-soft)}
+#scLayer .scIt.off{opacity:.45;cursor:default}
+/* 分镜表 / 演出编辑打开时，右上角「编排 N 幕」浮标让位。
+   它是舞台旁注，压在亮色工作浮层的标题上既挡字又像没收拾干净；
+   两者内容本来就重复（都是幕表），留着也是第二份。 */
+body:has(#cue.on) #scLayer,
+body:has(#fxPanel.on) #scLayer{display:none}
+#scLayer .scIt b{font:10.5px/1 var(--mono);color:var(--red);min-width:16px}
+#scLayer .scIt i{font:10px/1 var(--mono);color:var(--muted);font-style:normal;min-width:58px}
+#scLayer .scIt span{
+  font:11.5px/1.4 var(--serif,"Songti SC",SimSun,serif);color:var(--sub);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+
+
+/* ============================================================
+   空场（还没有正文）
+   台、顶光、尘埃都在，纸在中间——纸上什么都没有。
+   没有剧就不该有读数：进度条、幕号、字幕、分镜、特效全部收起。
+   这张空纸只做一件事：让人知道这里是舞台，不是加载失败。
+   ============================================================ */
+body.stage-idle #hud,
+body.stage-idle #caption,
+body.stage-idle footer,
+body.stage-idle #gauge,
+body.stage-idle #hint,
+body.stage-idle #endcard,
+body.stage-idle #cue,
+body.stage-idle #fxPanel,
+body.stage-idle header button{display:none}
+/* 空纸的呼吸：26 秒一个来回，几乎察觉不到，但它不是一张"贴图" */
+body.stage-idle #deck .pg{animation:idleBreathe 26s ease-in-out infinite}
+@keyframes idleBreathe{
+  0%,100%{transform:rotateY(-7.4deg) rotateX(3.6deg) translateZ(-34px)}
+  50%    {transform:rotateY(-3.8deg) rotateX(2.1deg) translateZ(-34px)}
+}
+
+/* 有正文、还没编排：纸在，戏不在。
+   幕号、字幕、目标年、进度条全是"演出读数"，此时一个都不该出现——
+   留着它们，一张静止的纸也会被看成"正在演"。 */
+body.no-scenes #hud,
+body.no-scenes #caption,
+body.no-scenes #gauge,
+body.no-scenes #toc,
+body.no-scenes footer{display:none}

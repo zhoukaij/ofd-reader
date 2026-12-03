@@ -1,0 +1,2102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OFD 阅读器 · 沉浸式阅读（一幕一幕）</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --bg:#08090C; --bg2:#0E1015; --line:rgba(255,255,255,.085); --line2:rgba(255,255,255,.14);
+    --ink:#E9E7E2; --dim:#A7AAB4; --muted:#71757F;
+    --gold:#E5B45C; --gold2:#F0C878; --goldSoft:rgba(229,180,92,.16);
+    --red:#C0392B; --red2:#D9443C; --teal:#5FD0C0;
+    --paper:#F7F3E9; --paperInk:#22232A;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font:14px/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    display:flex; flex-direction:column; overflow:hidden;
+    background-image:
+      radial-gradient(900px 600px at 18% -10%, rgba(229,180,92,.10), transparent 60%),
+      radial-gradient(1000px 700px at 100% 110%, rgba(95,208,192,.05), transparent 55%);
+  }
+
+  /* ---------- 顶栏 ---------- */
+  header{
+    flex:0 0 auto; height:56px; display:flex; align-items:center; gap:12px;
+    padding:0 16px; border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,#0d0f14,#0a0c10);
+    border-bottom:1px solid var(--line); position:relative; z-index:20; overflow:hidden;
+  }
+  header button,header select{padding:5px 9px;font-size:11.5px;flex:0 0 auto}
+  header select{max-width:118px}
+  .logo{
+    width:28px;height:28px;border-radius:8px;display:grid;place-items:center;flex:0 0 auto;
+    font-family:"Songti SC","SimSun",serif;font-weight:700;font-size:15px;color:#1a1408;
+    background:linear-gradient(150deg,#F0C878,#D5A044);
+    box-shadow:0 4px 16px rgba(229,180,92,.28), inset 0 1px 0 rgba(255,255,255,.6);
+  }
+  .brand{display:flex;align-items:center;gap:9px;font-weight:600;letter-spacing:.14em;flex:0 0 auto}
+  .brand b{font-size:14px;color:#fff;letter-spacing:.16em}
+  .brand span{display:block;font-size:9.5px;color:var(--muted);font-weight:400;letter-spacing:.06em;margin-top:1px}
+  .docname{
+    font-size:11.5px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    max-width:280px;flex:0 1 auto;padding-left:12px;border-left:1px solid var(--line);
+  }
+  .grow{flex:1}
+  button,select{
+    font:inherit;font-size:12.5px;color:var(--ink);background:rgba(255,255,255,.035);
+    border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer;
+    transition:.18s background,.18s border-color,.18s color;font-family:inherit;
+  }
+  button:hover:not(:disabled){background:rgba(255,255,255,.07);border-color:var(--line2);color:#fff}
+  button:disabled{opacity:.4;cursor:default}
+  button.primary{
+    background:linear-gradient(150deg,#F0C878,#D5A044);border-color:transparent;
+    color:#1a1408;font-weight:700;box-shadow:0 4px 14px rgba(229,180,92,.26);
+  }
+  button.primary:hover{filter:brightness(1.08);color:#1a1408}
+  button.accent{color:var(--gold);border-color:rgba(229,180,92,.34)}
+  label.fld{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted);flex:0 0 auto}
+
+  /* ---------- 底部控制条 ---------- */
+  .controlbar{
+    flex:0 0 auto;height:58px;display:flex;align-items:center;gap:14px;padding:0 18px;
+    border-top:1px solid var(--line);background:rgba(8,9,12,.72);backdrop-filter:blur(16px);z-index:18;
+  }
+  .play{
+    width:38px;height:38px;border-radius:50%;border:none;cursor:pointer;flex:0 0 auto;padding:0;
+    background:linear-gradient(150deg,#F1C880,#D19C3E);color:#231a06;font-size:13px;display:grid;place-items:center;
+    box-shadow:0 6px 18px rgba(229,180,92,.3), inset 0 1px 0 rgba(255,255,255,.5);transition:.18s;
+  }
+  .play:hover{transform:scale(1.06);background:linear-gradient(150deg,#F5D08C,#DCA84A)}
+  .play.attn{animation:attnPulse 2.2s ease-in-out infinite}
+  @keyframes attnPulse{0%,100%{box-shadow:0 6px 18px rgba(229,180,92,.3),0 0 0 0 rgba(229,180,92,.45)}50%{box-shadow:0 6px 22px rgba(229,180,92,.45),0 0 0 9px rgba(229,180,92,0)}}
+  #bar{flex:1;height:22px;position:relative;display:flex;align-items:center;cursor:pointer}
+  #bar::before{content:"";position:absolute;left:0;right:0;height:3px;border-radius:3px;background:rgba(255,255,255,.1)}
+  #barFill{position:absolute;left:0;height:3px;border-radius:3px;background:linear-gradient(90deg,#D9A64C,#F3D493);width:0;transition:width .2s linear}
+  #ticks{position:absolute;inset:0}
+  #ticks i{position:absolute;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#3C3F48;border:1px solid rgba(255,255,255,.18);transition:.2s;cursor:pointer}
+  #ticks i:hover{transform:scale(1.6);background:var(--gold)}
+  #ticks i.on{background:var(--gold);box-shadow:0 0 8px rgba(229,180,92,.8);border-color:transparent}
+  .time{font-family:Consolas,monospace;font-size:10.5px;color:var(--muted);min-width:84px;text-align:right;flex:0 0 auto}
+  .speed{display:flex;gap:3px;flex:0 0 auto}
+  .speed button{border:1px solid var(--line);background:transparent;color:var(--muted);font-size:10px;height:22px;padding:0 7px;border-radius:5px;cursor:pointer}
+  .speed button.on{color:var(--gold);border-color:rgba(229,180,92,.4);background:rgba(229,180,92,.1)}
+
+  /* ---------- 主体 ---------- */
+  main{flex:1;display:flex;min-height:0;position:relative}
+  #stage{
+    flex:1;min-width:0;overflow:auto;padding:26px 30px 84px;text-align:center;
+    background:
+      radial-gradient(1100px 560px at 50% -12%, rgba(229,180,92,.055) 0%, transparent 62%),
+      radial-gradient(900px 500px at 50% 108%, rgba(95,208,192,.028) 0%, transparent 60%),
+      var(--bg);
+    position:relative;
+  }
+  /* ---------- 单页阅读：全部页叠在一格，只露当前页 ---------- */
+  #pages{display:grid;justify-content:center}
+  .page{
+    grid-area:1/1;visibility:hidden;position:relative;margin:0 auto;border-radius:2px;
+    background-color:var(--paper);
+    background-image:
+      radial-gradient(120% 90% at 15% 0%, #FFFDF7 0%, rgba(255,253,247,0) 55%),
+      radial-gradient(100% 80% at 90% 100%, #EFE7D5 0%, rgba(239,231,213,0) 60%),
+      linear-gradient(#F8F4EA,#F5F0E4);
+    box-shadow:0 40px 90px -20px rgba(0,0,0,.82), 0 0 0 1px rgba(255,255,255,.06),
+               0 0 120px rgba(229,180,92,.05);
+    overflow:hidden;
+    transition:box-shadow .7s ease;
+  }
+  .page.cur{visibility:visible}
+  .page.tremble{animation:tremble 520ms ease-out}
+  @keyframes tremble{
+    0%,100%{transform:none}
+    18%{transform:translateY(1.4px)}
+    38%{transform:translate(-1.2px,.4px)}
+    58%{transform:translate(1.2px,0)}
+    78%{transform:translate(0,-1px)}
+  }
+  .page .sealimg{position:absolute;pointer-events:none;mix-blend-mode:multiply}
+
+  /* 每个字两层：.ch 只作包裹（不参与任何位移），.f 归动画（颜色/位移），互不打架 */
+  .seg{position:absolute;white-space:pre;line-height:1;color:#111;will-change:transform}
+  .seg .tx{display:inline-block;transform-origin:0 50%}
+  .seg .ch{display:inline-block}
+  .seg .f{display:inline-block;will-change:transform,color,opacity}
+
+  /* 阅读头：这次一个字的位移都不做。
+     只保留一条"笔尖"——贴在当前字底下的极淡暖痕，
+     已读部分从行首长过来，到当前字收尾。默认关闭。 */
+  #tip{
+    position:absolute;height:.62mm;border-radius:.31mm;pointer-events:none;z-index:1;
+    background:linear-gradient(90deg,rgba(198,140,28,0) 0%,rgba(198,140,28,.30) 22%,
+               rgba(198,140,28,.62) 88%,rgba(214,150,40,.72) 100%);
+    opacity:0;transform-origin:0 50%;
+    transition:left .22s cubic-bezier(.3,.9,.3,1),top .16s linear,width .22s cubic-bezier(.3,.9,.3,1),opacity .26s;
+  }
+  /* 手写笔迹：压在字下面的一条线 */
+  .ink{
+    position:absolute;z-index:2;height:.85mm;border-radius:.5mm;
+    background:linear-gradient(90deg, rgba(197,141,26,0) 0%, rgba(197,141,26,.95) 6%,
+               rgba(197,141,26,.90) 92%, rgba(197,141,26,0) 100%);
+    transform-origin:0 50%;pointer-events:none;
+  }
+
+  /* ---------- 印章 ---------- */
+  .seal{
+    position:absolute;width:44mm;height:44mm;opacity:0;
+    transform:rotate(-14deg) scale(1);
+    pointer-events:none;z-index:4;
+  }
+  .seal svg{width:100%;height:100%;display:block}
+  .ripple{position:absolute;border-radius:50%;border:1.6px solid rgba(192,57,43,.55);z-index:3;pointer-events:none}
+  /* 印章实体：圆形印面 + 短柄的实体章，压下去再抬起，印文留在纸上 */
+  .seal-tool{position:absolute;width:24mm;height:26mm;pointer-events:none;z-index:6;opacity:0;transform-origin:50% 87%}
+  .seal-tool svg{width:100%;height:100%;display:block}
+  /* ---------- 签名笔：斜握钢笔，笔尖落在书写点上，笔身向右上自然倾斜 ---------- */
+  .pen{position:absolute;width:0;height:0;pointer-events:none;z-index:6;opacity:0;filter:drop-shadow(1px 2px 1.5px rgba(20,15,8,.22))}
+  /* 旋转中心对准笔尖（svg 10,98 → 7.3px,74.5px）；40° 是真实握笔角度 */
+  .pen svg{
+    position:absolute;left:-8px;top:-72px;width:22px;height:76px;display:block;
+    transform-origin:7.3px 74.5px;transform:rotate(40deg);
+  }
+
+  /* ========== 演出态（照 8099） ==========
+     一幕演一段：当前段全亮 + 左缘柔光，其余段退到 34% 并轻微模糊。
+     纸面始终是白的，不做暗场挖洞。 */
+  .seg{transition:opacity .45s ease,filter .45s ease,transform .45s ease}
+  /* 每页内容"从无到有"：翻到新页时全部段落未出生，按阅读节奏逐条冒出 */
+  /* 普通段落的统一入场：从左上轻入位（左→右 + 上→下），不再每段单独开特效幕 */
+  .seg.unborn{opacity:0!important;transform:translate(-9px,5px)}
+  #stage.performing .seg{opacity:.26;filter:blur(.55px)}
+  /* 带标记但未读到的段：退到一半，别把数字抹没 */
+  #stage.performing .seg.has-mark{opacity:.52;filter:blur(.3px)}
+  /* 已经读过的段落：恢复全亮，不再压暗/模糊 —— 读过的像留在纸上的笔记 */
+  #stage.performing .seg.seen:not(.is-act){opacity:1;filter:none;transition:none}
+  /* 当前段：台上永远全亮（放在 seen 之后，同位时以它为准） */
+  #stage.performing .seg.is-act{opacity:1;filter:none;z-index:3}
+  /* 目标句的"预备态"：段落亮起时它先不出场/压暗，让本幕动画自己把它带到台前。
+     —— 这就是"一段全亮了句子又重演一遍"的根治：动画即出场。 */
+  #stage.performing .seg.is-act.pre{opacity:0}
+  #stage.performing .seg.is-act.pre.dim{opacity:.42}
+
+  /* 当前段的纸面柔光：一团贴在该段包围盒左缘的暖光，不遮字、不带边 */
+  #paraGlow{
+    position:absolute;pointer-events:none;z-index:1;opacity:0;
+    background:linear-gradient(90deg,rgba(229,180,92,.20) 0%,rgba(229,180,92,.09) 40%,rgba(229,180,92,0) 74%);
+    filter:blur(11px);
+    transition:opacity .5s ease,left .45s cubic-bezier(.25,.9,.3,1),top .45s cubic-bezier(.25,.9,.3,1),
+               width .45s cubic-bezier(.25,.9,.3,1),height .45s cubic-bezier(.25,.9,.3,1);
+  }
+  #paraGlow.on{opacity:1}
+
+  /* 整页场记色：纸外光晕喊出来，纸面本身不动 */
+  #stage.mood-alert .page{box-shadow:0 40px 90px -20px rgba(0,0,0,.86),0 0 0 1px rgba(217,68,60,.42),0 0 260px 20px rgba(217,68,60,.26)}
+  #stage.mood-open  .page{box-shadow:0 40px 90px -20px rgba(0,0,0,.82),0 0 0 1px rgba(255,255,255,.14),0 0 260px 20px rgba(229,180,92,.20)}
+  #stage.mood-seal  .page{box-shadow:0 40px 90px -20px rgba(0,0,0,.84),0 0 0 1px rgba(192,57,43,.34),0 0 260px 20px rgba(192,57,43,.24)}
+  #stage.mood-focus .page{box-shadow:0 40px 90px -25px rgba(0,0,0,.90),0 0 0 1px rgba(229,180,92,.30),0 0 240px 16px rgba(229,180,92,.20)}
+
+  /* 目标聚光：贴在命中文字上的一团柔光，没有边界、不是框、不压字 */
+  #hitGlow{
+    position:absolute;pointer-events:none;z-index:1;opacity:0;border-radius:50%;
+    background:radial-gradient(closest-side,rgba(226,172,80,.30) 0%,rgba(226,172,80,.13) 44%,rgba(226,172,80,0) 100%);
+    filter:blur(4.5px);
+    transition:opacity .22s ease;
+  }
+  #hitGlow.red{background:radial-gradient(closest-side,rgba(203,72,58,.26) 0%,rgba(203,72,58,.10) 46%,rgba(203,72,58,0) 100%)}
+  #hitGlow.teal{background:radial-gradient(closest-side,rgba(56,160,146,.22) 0%,rgba(56,160,146,.08) 46%,rgba(56,160,146,0) 100%)}
+  /* 光扫：一道暖金光划过目标，白光在米白纸上根本看不见 */
+  .sweep{
+    position:absolute;pointer-events:none;z-index:2;border-radius:50%;
+    background:linear-gradient(90deg,rgba(226,172,80,0),rgba(244,204,124,.52) 36%,
+               rgba(255,232,172,.95) 50%,rgba(244,204,124,.52) 64%,rgba(226,172,80,0));
+    filter:blur(1.1px);opacity:0;
+  }
+  /* ---------- 曲边翻页（paper sweep） ----------
+     旧页从右向左被一条微曲的纸边扫走，新页在底下逐段出生；
+     没有 3D 硬切正反面，也没有旧页淡出时的空白闪帧。 */
+  .flip-wrap{position:fixed;z-index:70;pointer-events:none;overflow:hidden}
+  .flip-cover{position:absolute;inset:0;will-change:clip-path,transform}
+  /* 克隆页强制全亮、无演出态，像一张正常书页 */
+  .flip-wrap .page{margin:0 !important;visibility:visible !important;
+    opacity:1 !important;filter:none !important;transform:none !important}
+  .flip-wrap .seg{opacity:1 !important;filter:none !important;transition:none !important}
+  /* 扫掠纸边：左侧柔影 + 右侧纸棱高光 */
+  .flip-edge-shadow{
+    position:absolute;top:0;height:100%;
+    background:linear-gradient(90deg,rgba(64,47,20,0),rgba(64,47,20,.26) 42%,rgba(64,47,20,.07) 58%,rgba(64,47,20,0));
+    filter:blur(3px);will-change:left,opacity
+  }
+  .flip-edge-line{
+    position:absolute;top:0;width:1px;
+    background:linear-gradient(180deg,rgba(255,251,238,.6),rgba(255,251,238,.12) 42%,rgba(112,88,45,.4));
+    will-change:left,opacity
+  }
+  #fx{position:fixed;inset:0;pointer-events:none;z-index:60}
+
+  /* ---------- 右栏 ---------- */
+  aside{
+    flex:0 0 356px;display:flex;flex-direction:column;gap:10px;min-height:0;
+    padding:14px 12px;background:rgba(0,0,0,.18);border-left:1px solid var(--line);overflow:auto;
+  }
+  .panel{background:rgba(255,255,255,.038);border:1px solid var(--line);border-radius:12px;padding:12px 13px}
+  .panel .ph{
+    font-size:10.5px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;
+    margin-bottom:9px;display:flex;justify-content:space-between;align-items:center;
+  }
+  .panel .ph b{color:var(--gold);font-weight:600;letter-spacing:0;text-transform:none}
+  #nowSkill{font-size:13px;color:var(--gold);font-weight:700;margin-bottom:5px;min-height:20px}
+  #nowText{font-size:13px;line-height:1.7;color:#e4e2dd;font-family:"Songti SC","SimSun",serif}
+  #nowWhy{font-size:11.5px;line-height:1.65;color:var(--dim);margin-top:7px}
+  .ev{display:flex;gap:9px;padding:7px 8px;border-radius:8px;cursor:pointer;align-items:flex-start;transition:.18s}
+  .ev:hover{background:rgba(255,255,255,.05)}
+  .ev.on{background:rgba(229,180,92,.10);box-shadow:inset 2px 0 0 var(--gold)}
+  .ev .n{font-size:10px;color:var(--muted);width:15px;flex:0 0 15px;text-align:right;line-height:18px;font-family:Consolas,monospace}
+  .ev .m{flex:1;min-width:0}
+  .ev .s{font-size:10px;color:#9fb0c4;border:1px solid var(--line2);border-radius:4px;padding:0 4px;margin-left:6px}
+  .ev .t{font-size:12px;color:#d3d0c9;line-height:1.45;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:"Songti SC","SimSun",serif}
+  .ev .meta{font-size:10px;color:#6f737c;margin-top:1px}
+  .ev .meta b{color:#a8a49b;font-weight:400}
+  .ev.on .t{color:#fff}
+  .hint{font-size:11.5px;color:var(--dim);line-height:1.75}
+  .hint kbd{background:rgba(255,255,255,.06);border:1px solid var(--line2);border-radius:4px;padding:0 4px;font-size:10.5px}
+  .hint em{color:#cfcac0;font-style:normal}
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">戏</span>
+  <div class="brand"><b>OFD 阅读器</b><span>IMMERSIVE OFD · 一幕一幕读</span></div>
+  <span class="docname" id="docName"></span>
+  <div class="grow"></div>
+  <button id="btnRestart">⟲ 重播</button>
+  <button id="btnSeal" class="accent">跳到签章</button>
+</header>
+
+<main>
+  <div id="stage"><div id="pages"></div></div>
+  <aside>
+    <div class="panel">
+      <div class="ph">正在演</div>
+      <div id="nowSkill">（未开始）</div>
+      <div id="nowText"></div>
+      <div id="nowWhy"></div>
+    </div>
+    <div class="panel">
+      <div class="ph">动画层 <span id="evCount"></span></div>
+      <div id="evList"></div>
+    </div>
+    <div class="panel">
+      <div class="ph">读法</div>
+      <div class="hint">
+        一幕演一段：当前这一段全亮、左缘一层暖光；<em>读过的段落恢复全亮</em>，
+        只剩还没演到的段落退到一半并轻微模糊。<em>纸面始终是白的</em>。<br><br>
+        <em>一套纸感语言</em>，全片只用这几种动作，不叠光扫、不撒金屑、不翻牌：<br>
+        · 普通段落 ＝ 从左到右 / 从上到下的淡入上浮，随翻页走，不单独成幕<br>
+        · 章节标题（一、二、三、四）＝ 沉墨落定（轻轻上浮到全亮）+ 加粗钉住<br>
+        · 条款标题（（一）~（九））＝ 从左写出 + 钉住<br>
+        · 数据数字 ＝ 落定：金额红、比例金斜体、数量蓝墨、期限楷体（字号/字重强调，不遮字）<br>
+        · 警示句（违规 / 追责 / 生效）＝ 暖光落定：一圈柔和红光轻裹再散去，字始终在台上<br><br>
+        所有落定<em>播完不消失</em>，越读标记越多，读到后文时前面的重点还留在纸上，
+        像一份被批注过的文件。<br><br>
+        <em>单页阅读 · 曲边翻页</em>：一次只看一页，翻页时一条微曲纸边从右向左扫过旧页，
+        纸棱带一道柔影，新页在底下已开始逐段出生 —— 没有 3D 硬切正反面，也没有空白闪帧，
+        不往下滚。<br><br>
+        <em>每页从无到有</em>：翻到新页时整页文字还没出生，按阅读节奏一段一段从左上轻入位；
+        正在演的段落随本幕先亮。<br><br>
+        <em>落款是现场书写</em>：一支斜握钢笔（笔尖左下、笔身右上）沿字底滑过，
+        带起笔顿锋与收笔提锋，每个字随笔尖从左往右写出墨来；写完笔收，
+        圆形印面的短柄公章干脆举起、压下、抬起离场 —— 红印<em>骑缝压在落款上</em>并永久留纸，
+        不震屏、不撒屑。<br><br>
+        <kbd>空格</kbd> 播放/暂停 · 点进度条或右侧条目可跳转
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div class="controlbar">
+  <button class="play" id="btnPlay">▶</button>
+  <div id="bar"><div id="barFill"></div><div id="ticks"></div></div>
+  <span class="time" id="pageStat"></span>
+  <span class="time" id="clock">00:00 / 00:00</span>
+  <div class="speed" id="speedBox">
+    <button data-speed="1" class="on">1×</button>
+    <button data-speed="1.6">1.6×</button>
+    <button data-speed="2.4">2.4×</button>
+  </div>
+</div>
+
+<canvas id="fx"></canvas>
+
+<script>
+/* =========================================================
+   陪读样例 v4 —— 照 8099 的演法
+   - 一幕一幕演：当前段全亮 + 左缘柔光，其余段 26% + 轻模糊
+   - 每幕叠层：段落瀑布、目标聚光、光扫、光痕、金屑
+   - 动画层：对齐 OFD 阅读器 animationFlag 的 30 个动画
+   - 版式仍是真 OFD 坐标（doc.json）
+   ========================================================= */
+const MM = 3.7795275591;
+const ASC = 0.87;
+
+/* 每种段落的阅读速度（字/秒）。真人读公文约 4~5 字/秒，标题与落款更慢。 */
+const SPEED = { redhead:4.0, title:4.6, docno:4.4, addr:4.8, h2:4.4, item:5.0, body:5.4, sign:3.4, date:3.2, note:4.0 };
+/* 段末停顿（毫秒）。落款到日期之间停久一点，给盖章留时间。 */
+const PAUSE = { redhead:520, title:720, docno:420, h2:520, addr:360, item:320, body:320, sign:260, date:2300, note:320 };
+/* 只有这些段落允许画"笔尖"。标题/红头/文号/落款/日期不参与。 */
+const FOCUS_OK = new Set(['body', 'item', 'h2', 'addr', 'note']);
+
+const GOLD = '#8a5200', WARN = '#B33A33';
+
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const pagesEl = $('#pages'), stageEl = $('#stage');
+const barEl = $('#bar'), barFill = $('#barFill'), ticksEl = $('#ticks');
+const evListEl = $('#evList');
+
+let doc = null, paras = [], paraChars = [], chars = [], pageEls = [];
+let events = [], total = 0;
+let state = { t: 0, playing: false, speed: 1, idx: -1, runId: 0 };
+let ink, live = [], held = new Set();
+
+/* ---------- 字体 ---------- */
+const FONT_FACES = [
+  ['XYFS',  'fonts/font_10_10.ttf'],
+  ['XYXBS', 'fonts/font_17_17.ttf'],
+  ['XYHT',  'fonts/font_109_109.ttf'],
+  ['XYKT',  'fonts/font_125_125.ttf'],
+];
+function injectFonts(){
+  const css = FONT_FACES.map(([f, src]) =>
+    `@font-face{font-family:'${f}';src:url('${src}') format('truetype');font-display:block}`).join('');
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+}
+function familyFor(fid){
+  switch (String(fid)) {
+    case '10': return "'XYFS','FangSong','仿宋','STFangsong',serif";
+    case '17': case '100': return "'Songti SC','SimSun','STSong','XYXBS',serif";
+    case '49': case '109': case '63': return "'XYHT','SimHei','黑体',sans-serif";
+    case '125': return "'XYKT','KaiTi','楷体',serif";
+    case '8': case '72': return "'Times New Roman',serif";
+    default: return "'XYFS','FangSong',serif";
+  }
+}
+/* 汉字等宽，DeltaX 与 em 的差才是 OFD 想要的字距；西文/数字本来就是那个宽度。 */
+function spacingFor(s, sx){
+  if (String(s.fontId) === '8' || String(s.fontId) === '72') return '0';
+  if (!s.adv) return '0';
+  const want = s.adv / (sx || 1) - s.fs;
+  return Math.abs(want) > 0.02 ? want.toFixed(3) + 'mm' : '0';
+}
+
+/* ---------- 渲染 ---------- */
+function renderDoc(){
+  pagesEl.innerHTML = '';
+  pageEls = [];
+  doc.pages.forEach((pg, pi) => {
+    const page = document.createElement('section');
+    page.className = 'page';
+    page.dataset.pi = pi;
+    page.style.width = pg.w + 'mm';
+    page.style.height = pg.h + 'mm';
+
+    (pg.images || []).forEach(im => {
+      if (!im.res) return;
+      const img = document.createElement('img');
+      img.className = 'sealimg';
+      img.src = 'image_' + im.res + '.png';
+      img.style.left = im.x + 'mm'; img.style.top = im.y + 'mm';
+      img.style.width = im.w + 'mm'; img.style.height = im.h + 'mm';
+      img.onerror = () => img.remove();
+      page.appendChild(img);
+    });
+
+    pg.segs.forEach(s => {
+      const el = document.createElement('span');
+      el.className = 'seg';
+      el.dataset.id = s.id;
+      el.dataset.pi = pi;
+      el.style.left = s.x + 'mm';
+      el.style.top = (s.baseline - s.fs * ASC) + 'mm';
+      el.style.fontSize = s.fs + 'mm';
+      el.style.fontFamily = familyFor(s.fontId);
+      if (s.color) el.style.color = s.color;
+
+      const tx = document.createElement('span');
+      tx.className = 'tx';
+      /* 非等比 CTM（红头横向压到 62%）：纵向同比缩，字才回到方形 */
+      const sxRaw = s.sx && Math.abs(s.sx - 1) > 0.03 ? s.sx : 1;
+      const squash = sxRaw < 0.85;
+      const fsz = squash ? s.fs * sxRaw : s.fs;
+      if (squash) {
+        el.style.top = (s.baseline - fsz * ASC) + 'mm';
+        el.style.fontSize = fsz + 'mm';
+        el.style.letterSpacing = Math.max(0, s.adv - fsz).toFixed(3) + 'mm';
+      } else {
+        if (sxRaw !== 1) tx.style.transform = `scaleX(${sxRaw})`;
+        el.style.letterSpacing = spacingFor(s, sxRaw);
+      }
+      /* 逐字两层：.ch 只是包裹，.f 给动画 */
+      for (const c of String(s.text)) {
+        const ch = document.createElement('span'); ch.className = 'ch';
+        const f = document.createElement('span'); f.className = 'f'; f.textContent = c;
+        ch.appendChild(f); tx.appendChild(ch);
+      }
+      el.appendChild(tx);
+      page.appendChild(el);
+    });
+
+    pagesEl.appendChild(page);
+    pageEls.push(page);
+  });
+  if (pageEls[0]) pageEls[0].classList.add('cur');
+  curPage = 0;
+  fitZoom();
+  buildLineMap();
+}
+/* ---------- 单页阅读 ---------- */
+let curPage = 0;
+function zoomVal(){ return parseFloat(pagesEl.style.zoom) || 1; }
+/* 缩放同时适配宽与高：整页落进视口 */
+function fitZoom(){
+  const availW = stageEl.clientWidth - 56;
+  const availH = stageEl.clientHeight - 116;
+  const pw = (doc.pageW || (doc.pages[0] && doc.pages[0].w) || 210) * MM;
+  const ph = (doc.pageH || (doc.pages[0] && doc.pages[0].h) || 297) * MM;
+  pagesEl.style.zoom = Math.max(.4, Math.min(1.3, Math.min(availW / pw, availH / ph)));
+}
+function setCurPage(pi){
+  curPage = pi;
+  pageEls.forEach((p, i) => p.classList.toggle('cur', i === pi));
+  const stat = $('#pageStat');
+  if (stat) stat.textContent = `第 ${pi + 1} / ${pageEls.length} 页`;
+}
+/* 把这一幕所在的页切到当前（单页阅读：没有滚动，只有翻页） */
+function scrollToSegs(segs){
+  if (!segs.length) return;
+  const page = segs[0].closest('.page');
+  if (!page) return;
+  const pi = +page.dataset.pi;
+  if (pi !== curPage && pageEls[pi]) setCurPage(pi);
+}
+/* ---------- 右下角翻书页 ----------
+   流程：新页段落全部「未出生」→ 旧页克隆盖住视口（上层）→ 底下切到新页 →
+   旧页右下三角绕对角线翻起（过 90° 露纸背面）→ 淡出 → 新页按阅读节奏逐条冒出。 */
+let flipWrap = null, revealTimers = [];
+function clearReveal(){
+  revealTimers.forEach(clearTimeout);
+  revealTimers = [];
+  pageEls.forEach(p => p.querySelectorAll('.seg.unborn').forEach(el => {
+    el.classList.remove('unborn');
+    el.style.transitionDelay = '';
+  }));
+}
+function pageSegsInOrder(pi){
+  const list = [];
+  paras.forEach(p => {
+    if (p.page !== pi) return;
+    p.segs.forEach(k => { const el = segElByKey(k); if (el) list.push(el); });
+  });
+  return list;
+}
+/* 读过的段落记住状态：退场时恢复全亮，不再压暗/模糊。
+   回跳重建，避免之前读过的段在回到它之前就亮着。 */
+let seenSegs = new Set(), seenAt = -1;
+function syncSeen(at){
+  if (at < seenAt) {                       // 回跳：撤销之后所有段的已读态
+    seenSegs.forEach(s => s.classList.remove('seen'));
+    seenSegs.clear();
+  }
+  for (let i = Math.max(0, seenAt); i < at; i++) {
+    const s = chars[i] && chars[i].seg;
+    if (s && !seenSegs.has(s)) { seenSegs.add(s); s.classList.add('seen'); }
+  }
+  seenAt = at;
+}
+function revealPage(pi){
+  const segs = pageSegsInOrder(pi);
+  if (!segs.length) return;
+  /* 普通段落只做统一的轻入场（左→右 / 上→下），不做逐字、不做光扫。
+     总长按段落数压到 1.4s 以内，再除以播放速度 —— 翻页不拖戏。 */
+  let d = 0; const delays = [];
+  paras.forEach(p => {
+    if (p.page !== pi) return;
+    p.segs.forEach((k, j) => { delays.push(d); d += j === 0 ? 110 : 42; });
+  });
+  const scale = d > 0 ? Math.min(1, 1400 / d) / state.speed : 0;
+  segs.forEach((el, i) => {
+    revealTimers.push(setTimeout(() => {
+      el.style.transitionDelay = '0ms';
+      el.classList.remove('unborn');
+      el.classList.add('seen');            // 冒出来过就算读过，不再压暗
+      seenSegs.add(el);
+    }, Math.round(delays[i] * scale)));
+  });
+}
+function beginFlip(oldIdx, newIdx){
+  clearReveal();
+  const oldEl = pageEls[oldIdx], newEl = pageEls[newIdx];
+  if (!oldEl || !newEl || oldIdx === newIdx) { setCurPage(Math.max(0, newIdx)); return; }
+
+  /* 新页内容先全部未出生（在盖住前做好，不穿帮） */
+  const newSegs = pageSegsInOrder(newIdx);
+  newSegs.forEach(el => { el.style.transition = 'none'; el.classList.add('unborn'); });
+  void pagesEl.offsetWidth;
+  newSegs.forEach(el => { el.style.transition = ''; });
+  setCurPage(newIdx);
+
+  const or = oldEl.getBoundingClientRect();
+  const W = or.width, H = or.height;
+  if (W < 40 || H < 40) return;
+  if (flipWrap) { flipWrap.remove(); flipWrap = null; }
+  const wrap = document.createElement('div');
+  wrap.className = 'flip-wrap';
+  wrap.style.left = or.left + 'px';
+  wrap.style.top = or.top + 'px';
+  wrap.style.width = W + 'px';
+  wrap.style.height = H + 'px';
+
+  /* 顶层：整张旧页，随一条微曲纸边从右向左被扫走 */
+  const cover = document.createElement('div');
+  cover.className = 'flip-cover';
+  const clone = oldEl.cloneNode(true);
+  clone.style.visibility = 'visible';
+  clone.style.margin = '0';
+  /* 克隆页在 #pages 之外，不会继承阅读器的 zoom；不补这一行，旧页会按 1:1 mm 渲染，字突然变大 */
+  clone.style.zoom = zoomVal();
+  cover.appendChild(clone);
+  wrap.appendChild(cover);
+
+  /* 纸边阴影 + 纸棱高光 */
+  const shadow = document.createElement('div');
+  shadow.className = 'flip-edge-shadow';
+  wrap.appendChild(shadow);
+  const edge = document.createElement('div');
+  edge.className = 'flip-edge-line';
+  wrap.appendChild(edge);
+
+  stageEl.appendChild(wrap);
+  flipWrap = wrap;
+
+  const DUR = 900, T0 = performance.now();
+  /* 新页文字在纸边扫到之前就开始出生，避免露出空白纸闪一下 */
+  revealTimers.push(setTimeout(() => revealPage(newIdx), Math.round(DUR * .18)));
+
+  const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  const bulgeMax = Math.min(42, W * .10);
+  const frame = now => {
+    if (flipWrap !== wrap) return;
+    const t = Math.min(1, (now - T0) / DUR), p = ease(t);
+    const x = W * (1 - p);
+    const bulge = bulgeMax * Math.sin(Math.PI * p);
+    const cy = H * .5;
+    cover.style.clipPath =
+      `path('M0,0 L${x.toFixed(1)},0 Q${(x - bulge).toFixed(1)},${cy.toFixed(1)} ${x.toFixed(1)},${H} L0,${H} Z')`;
+    cover.style.transform = `translateY(${(-4 * Math.sin(Math.PI * p)).toFixed(1)}px)`;
+    shadow.style.left = (x - 42) + 'px';
+    shadow.style.width = '84px';
+    shadow.style.opacity = (.12 + .58 * Math.sin(Math.PI * p)).toFixed(3);
+    edge.style.left = (x - 1) + 'px';
+    edge.style.height = H + 'px';
+    edge.style.opacity = (.22 + .3 * Math.sin(Math.PI * p)).toFixed(3);
+    if (t < 1) requestAnimationFrame(frame);
+    else { if (flipWrap === wrap) { wrap.remove(); flipWrap = null; } }
+  };
+  requestAnimationFrame(frame);
+}
+window.addEventListener('resize', () => { if (doc) { fitZoom(); buildLineMap(); } });
+
+/* 元素在纸面上的 mm 坐标 */
+function rectInPage(page, el){
+  const z = zoomVal();
+  const pr = page.getBoundingClientRect(), r = el.getBoundingClientRect();
+  return { x:(r.left-pr.left)/(MM*z), y:(r.top-pr.top)/(MM*z),
+           w:r.width/(MM*z), h:r.height/(MM*z) };
+}
+
+/* ---------- 段落：视觉换行 ≠ 语义分段 ---------- */
+function buildParagraphs(){
+  const bodyMM = 5.63;
+  const right = Math.max(...doc.pages.flatMap(p => p.lines.map(l => l.x1)));
+  const out = [];
+  doc.pages.forEach((pg, pageIdx) => {
+    let cur = null;
+    pg.lines.forEach(ln => {
+      const t = ln.text.trim();
+      if (!t) return;
+      const mm = ln.mm;
+      let k = 'body';
+      if (/〔\d{4}〕\d+号/.test(t) || /^[\u4e00-\u9fa5]{0,8}〔.+〕.+号$/.test(t)) k = 'docno';
+      else if (/^\d{4}年\d{1,2}月\d{1,2}日$/.test(t)) k = 'date';
+      else if (mm >= bodyMM * 1.22) k = (pageIdx === 0 && ln.baseline < 110) ? 'redhead' : 'title';
+      else if (/[：:]$/.test(t) && t.length < 60) k = 'addr';
+      else if (t.length <= 14 && ln.x1 > right * 0.72 && pageIdx >= doc.pages.length - 2) k = 'sign';
+      else if (/^（.*）$/.test(t) && t.length < 20) k = 'note';
+      else if (/^[一二三四五六七八九十]+[、．.]/.test(t)) k = 'h2';
+      else if (/^[（(][一二三四五六七八九十\d]+[）)]/.test(t)) k = 'item';
+
+      const full = ln.x1 >= right - ln.mm * 1.8;
+      const mergeable = (k === 'body' || k === 'item' || k === 'h2');
+      const centered = Math.abs((ln.x0 + ln.x1) / 2 - doc.pageW / 2) < ln.mm * 2.2;
+      const numbered = cur && (cur.k === 'item' || cur.k === 'h2') && k === 'body' && !cur._lastFull;
+      const sameBlock = cur && cur.page === pageIdx && (
+        (mergeable && cur.k === k && cur._lastFull) ||
+        numbered ||
+        ((k === 'title' || k === 'redhead') && cur.k === k && centered) ||
+        (k === 'addr' && cur.k === 'addr' && /[，、,]$/.test(cur.t)));
+      if (cur && sameBlock) {
+        cur.t += t;
+        cur.segs.push(...ln.segs.map(id => pageIdx + '|' + id));
+      } else {
+        cur = { k, t, segs: ln.segs.map(id => pageIdx + '|' + id), page: pageIdx };
+        out.push(cur);
+      }
+      cur._lastFull = full;
+      if (!mergeable && k !== 'title' && k !== 'redhead' && k !== 'addr') cur = null;
+    });
+  });
+  out.forEach(p => { delete p._lastFull; });
+
+  /* 第一页的落款（南通市人民政府 / 日期）在正文末，不在最后一页 —— 单独认出来 */
+  const p1 = out.filter(p => p.page === 0);
+  const nameLine = p1.find(p => /^[\u4e00-\u9fa5]{2,12}(政府|局|办公室|委员会|公司)$/.test(p.t) && p.k === 'body');
+  if (nameLine) {
+    nameLine.k = 'sign';
+    const i = out.indexOf(nameLine);
+    if (out[i + 1] && out[i + 1].k === 'body' && /^\d{4}年\d{1,2}月\d{1,2}日$/.test(out[i + 1].t)) out[i + 1].k = 'date';
+  }
+  return out;
+}
+
+/* ---------- 字符流 ---------- */
+function buildStream(){
+  const paraOf = new Map();
+  paras.forEach((p, pi) => p.segs.forEach(k => paraOf.set(k, pi)));
+
+  chars = [];
+  pageEls.forEach((page, pi) => {
+    const segs = [...page.querySelectorAll('.seg')].sort((a, b) =>
+      (parseFloat(a.style.top) - parseFloat(b.style.top)) ||
+      (parseFloat(a.style.left) - parseFloat(b.style.left)));
+    segs.forEach(seg => {
+      const key = pi + '|' + seg.dataset.id;
+      const paraIdx = paraOf.has(key) ? paraOf.get(key) : -1;
+      const kind = paraIdx >= 0 ? paras[paraIdx].k : 'body';
+      for (const ch of seg.querySelectorAll('.ch')) {
+        const f = ch.firstChild;
+        f.dataset.o = f.textContent;          // 原文，跳转时还原
+        chars.push({ el: ch, f, seg, page: pi, para: paraIdx, kind, t: 0 });
+      }
+    });
+  });
+
+  paraChars = paras.map(() => []);
+  chars.forEach((c, i) => { if (c.para >= 0) paraChars[c.para].push(i); });
+}
+
+/* ---------- 幕时间轴：每一幕演多久、从哪一刻开始 ---------- */
+function buildSceneTimeline(){
+  let t = 0;
+  events.forEach(ev => {
+    const n = ev.end - ev.at;
+    /* 节奏：普通幕只留一段轻入场的功夫；重手法（章节/数据/落款）才多站一会儿。
+       删掉段首自动幕与过密补幕之后，全文压到约 1 分钟出头。 */
+    const heavy = ev.kind === 'sign' || ev.anim === '数据落定' || ev.tag === '章节';
+    ev.dur = ev.kind === 'sign' ? 2400
+           : heavy ? Math.max(900, Math.min(1400, 650 + n * 42))
+           : Math.max(560, Math.min(900, 420 + n * 30));
+    ev.hold = ev.kind === 'sign' ? 800 : (heavy ? 380 : 220);
+    ev._start = t;
+    t += (ev.dur + ev.hold);
+  });
+  total = Math.max(1, t);
+}
+
+/* =========================================================
+   动画表：与阅读器 animationFlag 一一对应（30 个）+ 4 个演出层复合
+   dur  = 单个元素动画时长（ms），用于推算本幕动画何时播完
+   stag = 相邻元素/字符的错峰步长（ms）
+   scope: seg = 整段一起动（阅读器就是这么做的）
+          char = 逐字错峰（多一层节奏）
+   ========================================================= */
+const ANIM = {
+  '上移入':   { scope:'seg',  dur:660,  stag:40, run:(s,a,b)=>moveIn(s, 0,-1, 2.1, 660) },
+  '下移入':   { scope:'seg',  dur:660,  stag:40, run:(s,a,b)=>moveIn(s, 0, 1, 2.1, 660) },
+  '左移入':   { scope:'seg',  dur:660,  stag:40, run:(s,a,b)=>moveIn(s,-1, 0, 2.4, 660) },
+  '右移入':   { scope:'seg',  dur:660,  stag:40, run:(s,a,b)=>moveIn(s, 1, 0, 2.4, 660) },
+  '上飞入':   { scope:'seg',  dur:500,  stag:40, run:(s,a,b)=>moveIn(s, 0,-1, 4.2, 500, true) },
+  '下飞入':   { scope:'seg',  dur:500,  stag:40, run:(s,a,b)=>moveIn(s, 0, 1, 4.2, 500, true) },
+  '左飞入':   { scope:'seg',  dur:500,  stag:40, run:(s,a,b)=>moveIn(s,-1, 0, 4.2, 500, true) },
+  '右飞入':   { scope:'seg',  dur:500,  stag:40, run:(s,a,b)=>moveIn(s, 1, 0, 4.2, 500, true) },
+  '出现':     { scope:'seg',  dur:420,  stag:26, run:(s,a,b)=>appear(s, 420) },
+  '缓慢进入': { scope:'seg',  dur:1150, stag:40, run:(s,a,b)=>moveIn(s, 0, 1, 1.6, 1150, false, .45) },
+  '闪烁一次': { scope:'seg',  dur:460,  stag:40, run:(s,a,b)=>blinkOnce(s) },
+  '上升':     { scope:'seg',  dur:700,  stag:40, run:(s,a,b)=>moveIn(s, 0, 1, 1.3, 700) },
+  '下降':     { scope:'seg',  dur:700,  stag:40, run:(s,a,b)=>moveIn(s, 0,-1, 1.3, 700) },
+  '缩放':     { scope:'seg',  dur:700,  stag:30, run:(s,a,b)=>scaleBy(s, .72, 1.14, 1, 700) },
+  '旋转':     { scope:'seg',  dur:760,  stag:40, run:(s,a,b)=>spin(s, 1) },
+  '弹跳':     { scope:'seg',  dur:680,  stag:30, run:(s,a,b)=>jump(s) },
+  '百叶窗':   { scope:'seg',  dur:850,  stag:40, run:(s,a,b)=>maskReveal(s, 'repeating-linear-gradient(to bottom,#000 0 3px,transparent 3px 7px)', '100% 0%', '100% 100%', 850) },
+  '棋盘':     { scope:'seg',  dur:760,  stag:40, run:(s,a,b)=>maskReveal(s, 'repeating-conic-gradient(#000 0% 25%,transparent 0% 50%)', '0px 0px', '11px 11px', 760) },
+  '菱形':     { scope:'seg',  dur:780,  stag:40, run:(s,a,b)=>diamond(s) },
+  '擦除':     { scope:'seg',  dur:720,  stag:40, run:(s,a,b)=>erase(s) },
+  '劈裂':     { scope:'seg',  dur:700,  stag:40, run:(s,a,b)=>cleave(s) },
+  '聚拢':     { scope:'seg',  dur:700,  stag:40, run:(s,a,b)=>gather(s) },
+  '放大/缩小':{ scope:'char', dur:660,  stag:14, run:(s,a,b)=>eachChar(a,b,(f,i)=>scalePulse(f, .86, 660, i*14)) },
+  '更改字号': { scope:'char', dur:740,  stag:16, run:(s,a,b)=>eachChar(a,b,(f,i)=>scalePulse(f, .68, 740, i*16)) },
+  '更改字体': { scope:'char', dur:700,  stag:14, run:(s,a,b)=>changeFont(a,b) },
+  '更改字颜色':{ scope:'char',dur:860,  stag:16, run:(s,a,b)=>eachChar(a,b,(f,i)=>colorPulse(f, '#9a3c00', 860, i*16)) },
+  '加粗展示': { scope:'char', dur:760,  stag:14, run:(s,a,b)=>eachChar(a,b,(f,i)=>boldPulse(f, 760, i*14)) },
+  '闪烁':     { scope:'char', dur:480,  stag:20, run:(s,a,b)=>eachChar(a,b,(f,i)=>flash(f, 2, i*20)) },
+  '加粗闪烁': { scope:'char', dur:900,  stag:14, run:(s,a,b)=>eachChar(a,b,(f,i)=>{ boldPulse(f, 900, i*14); flash(f, 2, i*20); }) },
+  '添加下划线':{ scope:'seg', dur:720,  stag:130,run:(s,a,b)=>underline(a,b) },
+  '忽明忽暗': { scope:'char', dur:1000, stag:18, run:(s,a,b)=>eachChar(a,b,(f,i)=>dim(f, i*18)) },
+  'X轴旋转':  { scope:'seg',  dur:900,  stag:40, run:(s,a,b)=>flipAxis(s, 'X') },
+  'Y轴旋转':  { scope:'seg',  dur:900,  stag:40, run:(s,a,b)=>flipAxis(s, 'Y') },
+  'Z轴旋转':  { scope:'seg',  dur:760,  stag:40, run:(s,a,b)=>spin(s, 1) },
+  /* ---- 纸感统一动作：沉墨落定（结构层级） / 暖光落定（警示） ---- */
+  '沉墨落定': { scope:'seg', dur:620, stag:60, run:(s,a,b)=>inkSettle(s,620) },
+  '暖光落定': { scope:'seg', dur:760, stag:50, run:(s,a,b)=>warmWash(s,760) },
+  /* ---- 演出层复合（阅读器 30 个之外，逐字级节奏的补充） ---- */
+  '逐字浮现': { scope:'char', dur:380,  stag:26, run:(s,a,b)=>charRise(a,b) },
+  '逐字弹入': { scope:'char', dur:560,  stag:30, run:(s,a,b)=>charPop(a,b) },
+  '波浪扫过': { scope:'char', dur:560,  stag:22, run:(s,a,b)=>charWave(a,b) },
+  /* 数据落定：数字用排版本身强调（颜色/加粗/斜体/字号/字体），播完永久留在纸上。
+     run 不走这里 —— applyEvent 里按 marks 区间逐段调 dataMark。 */
+  '数据落定': { scope:'char', dur:560,  stag:34, run:()=>{} },
+};
+
+/* ---------- 动画原语 ---------- */
+/* 定格：动画结束 cancel 前，把"最后一帧"的样式写成内联，元素就停在出场完成态。
+   早期用全局 animEnd，但 def.run() 返回后就被置 null，onfinish 异步触发时早已失效，
+   → cancel 掉回 pre 隐藏态 → 延迟 110ms 摘 pre → 视觉上"出场后又闪一下"。
+   现在直接从 frames 末帧取终态，每个动画自己定格，互不干扰。 */
+const SETTLE_KEYS = ['opacity','transform','clipPath','letterSpacing','color',
+  'webkitTextStroke','filter','fontFamily','fontSize','fontWeight','fontStyle','textShadow','textDecoration'];
+function settleEnd(el, frames){
+  const last = frames[frames.length - 1] || {};
+  SETTLE_KEYS.forEach(k => {
+    const v = last[k];
+    if (v == null) return;
+    try { el.style[k] = v; } catch (e) {}
+  });
+  /* 动画一结束就摘掉这句的预备态：不等 dMax+110 的估算定时器，
+     消除"动画播完→基态隐藏→定时器到点才亮"的那一下闪 */
+  const seg = el.classList && el.classList.contains('seg') ? el : (el.closest ? el.closest('.seg') : null);
+  if (seg) seg.classList.remove('pre', 'dim');
+}
+function anim(el, frames, opts){
+  const a = el.animate(frames, opts);
+  live.push(a);
+  a.onfinish = () => {
+    settleEnd(el, frames);
+    try { a.cancel(); } catch (e) {}
+  };
+  return a;
+}
+/* 同一段可能被拆成多个 seg（换行），统一取 */
+function segsOf(a, b){
+  const set = new Set();
+  for (let i = a; i < b; i++) set.add(chars[i].seg);
+  return [...set];
+}
+function eachChar(a, b, fn){
+  for (let i = a; i < b; i++) fn(chars[i].f, i - a);
+}
+
+/* 阅读器的移入/飞入：整段从页面外某个方向归位。
+   dist 以 em 计（相对字号），飞入的步子更大、更快。 */
+function moveIn(segs, dx, dy, dist, dur, fly, op0){
+  segs.forEach((seg, k) => {
+    anim(seg, [
+      { transform:`translate(${dx*dist}em,${dy*dist}em)`, opacity: op0 ?? (fly ? .05 : .12) },
+      { transform:'translate(0,0)', opacity: 1 },
+    ], { duration: dur, delay: k * 40, easing: fly ? 'cubic-bezier(.16,.84,.24,1)' : 'cubic-bezier(.22,.72,.2,1)' });
+  });
+}
+function appear(segs, dur){
+  segs.forEach((seg, k) => anim(seg, [
+    { opacity:0, transform:'scale(.94)' },
+    { opacity:1, transform:'scale(1)' },
+  ], { duration: dur, delay: k * 26, easing:'cubic-bezier(.2,.9,.25,1)' }));
+}
+/* 闪烁一次：不归零的高亮脉冲——字始终在台上，只被一道暖光扫亮一下。
+   阅读器原版是显隐闪一下，但叠在"出场后"就成了莫名其妙的二次闪。 */
+function blinkOnce(segs){
+  segs.forEach(seg => anim(seg, [
+    { filter:'brightness(1)', textShadow:'0 0 0 rgba(244,204,124,0)' },
+    { filter:'brightness(1.22)', textShadow:'0 0 12px rgba(244,204,124,.85)', offset:.34 },
+    { filter:'brightness(1)', textShadow:'0 0 0 rgba(244,204,124,0)' },
+  ], { duration: 520, easing:'ease-in-out' }));
+}
+/* ---------- 纸感落定：全片只用这一套语言，取消翻牌/旋转/弹跳这类网页特效 ---------- */
+/* 沉墨落定：文字从半透轻轻上浮到全亮，不画线、不闪、不翻。
+   层级感由播完后的持久加粗/描边表达，动作本身只负责"落定"这一下。 */
+function inkSettle(segs, dur){
+  segs.forEach((seg, k) => anim(seg, [
+    { opacity:.62, transform:'translateY(3px)' },
+    { opacity:1,   transform:'translateY(0)' },
+  ], { duration:dur || 620, delay:k * 60, easing:'cubic-bezier(.2,.8,.25,1)' }));
+}
+/* 暖光落定：警示句被一圈柔和红光轻裹再散去，字始终在台上。
+   这是全片唯一允许红色出场的地方 —— 不闪灭、不震动、不撒屑。 */
+function warmWash(segs, dur){
+  segs.forEach((seg, k) => anim(seg, [
+    { filter:'brightness(1)', textShadow:'0 0 0 rgba(192,57,43,0)' },
+    { filter:'brightness(1.14)', textShadow:'0 0 18px rgba(192,57,43,.5)', offset:.38 },
+    { filter:'brightness(1)', textShadow:'0 0 0 rgba(192,57,43,0)' },
+  ], { duration:dur || 760, delay:k * 50, easing:'ease-in-out' }));
+}
+function scaleBy(segs, from, mid, to, dur){
+  segs.forEach((seg, k) => anim(seg, [
+    { transform:`scale(${from})` }, { transform:`scale(${mid})` }, { transform:`scale(${to})` },
+  ], { duration: dur, delay: k * 30, easing:'cubic-bezier(.3,.9,.3,1)' }));
+}
+/* 旋转：阅读器每帧 30° 转 3 圈 */
+function spin(segs, turns){
+  segs.forEach(seg => {
+    seg.style.transformOrigin = '50% 50%';
+    anim(seg, [{ transform:'rotate(0deg)' }, { transform:`rotate(${360 * (turns || 1)}deg)` }],
+      { duration: 760 * (turns || 1), easing:'cubic-bezier(.4,.1,.3,1)' });
+  });
+}
+/* 弹跳：阅读器是上下 ±10px 来回，帧数 >10 收 */
+function jump(segs){
+  segs.forEach((seg, k) => anim(seg, [
+    { transform:'translateY(0)' },
+    { transform:'translateY(-1.5em)' },
+    { transform:'translateY(0)' },
+    { transform:'translateY(-.7em)' },
+    { transform:'translateY(0)' },
+  ], { duration: 680, delay: k * 30, easing:'cubic-bezier(.3,.7,.3,1)' }));
+}
+/* 遮罩揭示（百叶窗 / 棋盘）：条纹从 0 铺满，fromSize/toSize 各轴分开给，
+   不能用同一个轴 —— 棋盘要 26px×26px 的方块，写成 100%×26px 会拉成横条。 */
+function maskReveal(segs, img, fromSize, toSize, dur){
+  segs.forEach((seg, k) => {
+    seg.style.maskImage = img;
+    seg.style.webkitMaskImage = img;
+    const a = seg.animate([
+      { maskSize:fromSize, webkitMaskSize:fromSize, opacity:.45 },
+      { maskSize:toSize, webkitMaskSize:toSize, opacity:1 },
+    ], { duration: dur, delay: k * 40, easing:'ease-out', fill:'none' });
+    live.push(a);
+    a.onfinish = () => {
+      /* 先落定全亮再取消，否则 cancel 掉回 pre 隐藏态会闪一下 */
+      settleEnd(seg, [{ opacity: 1 }]);
+      try { a.cancel(); } catch (e) {}
+      seg.style.maskImage = ''; seg.style.webkitMaskImage = '';
+    };
+  });
+}
+/* 菱形：四角向中心收拢 → 展开 */
+function diamond(segs){
+  segs.forEach((seg, k) => {
+    const clip = [
+      'polygon(50% 50%,50% 50%,50% 50%,50% 50%,50% 50%,50% 50%,50% 50%,50% 50%)',
+      'polygon(50% -60%,160% 50%,50% 160%,-60% 50%,50% -60%,160% 50%,50% 160%,-60% 50%)',
+    ];
+    anim(seg, [{ clipPath: clip[0], opacity:.1 }, { clipPath: clip[1], opacity:1 }],
+      { duration: 780, delay: k * 40, easing:'cubic-bezier(.25,.8,.25,1)' });
+  });
+}
+/* 擦除：从左往右擦出来 */
+function erase(segs){
+  segs.forEach((seg, k) => anim(seg, [
+    { clipPath:'inset(0 100% 0 0)', opacity:.2 },
+    { clipPath:'inset(0 0 0 0)', opacity:1 },
+  ], { duration: 720, delay: k * 40, easing:'cubic-bezier(.3,.8,.2,1)' }));
+}
+/* 劈裂：上下两半从中缝撕开 */
+function cleave(segs){
+  segs.forEach((seg, k) => anim(seg, [
+    { clipPath:'inset(50% 0 50% 0)', opacity:.2 },
+    { clipPath:'inset(0 0 0 0)', opacity:1 },
+  ], { duration: 700, delay: k * 40, easing:'cubic-bezier(.2,.9,.2,1)' }));
+}
+function flipAxis(segs, axis){
+  segs.forEach(seg => {
+    seg.style.transformOrigin = '50% 50%';
+    anim(seg, [
+      { transform: `rotate${axis}(0deg) scale(.92)`, opacity:.25 },
+      { transform: `rotate${axis}(180deg) scale(.92)`, opacity:.55, offset:.5 },
+      { transform: `rotate${axis}(360deg) scale(1)`, opacity:1 },
+    ], { duration: 900, easing:'cubic-bezier(.3,.8,.3,1)' });
+  });
+}
+/* ---- 演出层复合：逐字级节奏（阅读器没有、纯展示用） ---- */
+/* 逐字浮现：字从下方一点点浮上来，像誊写 */
+function charRise(a, b){
+  for (let i = a; i < b; i++) {
+    const f = chars[i].f;
+    f.style.opacity = '0';
+    const an = f.animate([
+      { opacity:0, transform:'translateY(.9em)' },
+      { opacity:1, transform:'none' },
+    ], { duration:380, delay:(i - a) * 26, easing:'cubic-bezier(.2,.85,.3,1)' });
+    live.push(an);
+    an.onfinish = () => { f.style.opacity = '1'; try { an.cancel(); } catch (e) {} };
+  }
+}
+/* 逐字弹入：字像印章字丁一样一个个敲进来 */
+function charPop(a, b){
+  for (let i = a; i < b; i++) {
+    const f = chars[i].f;
+    f.style.opacity = '0';
+    const an = f.animate([
+      { opacity:0, transform:'scale(.3)' },
+      { opacity:1, transform:'scale(1.22)', offset:.68 },
+      { opacity:1, transform:'scale(1)' },
+    ], { duration:560, delay:(i - a) * 30, easing:'cubic-bezier(.25,1.1,.3,1)' });
+    live.push(an);
+    an.onfinish = () => { f.style.opacity = '1'; try { an.cancel(); } catch (e) {} };
+  }
+}
+/* 波浪扫过：字不动位置，只被一道波峰从左到右轻轻托一下 */
+function charWave(a, b){
+  for (let i = a; i < b; i++) {
+    const f = chars[i].f;
+    const an = f.animate([
+      { transform:'none', opacity:1 },
+      { transform:'translateY(-.42em)', opacity:.72, offset:.4 },
+      { transform:'none', opacity:1 },
+    ], { duration:560, delay:(i - a) * 22, easing:'cubic-bezier(.35,.1,.3,1)' });
+    live.push(an);
+  }
+}
+/* 聚拢：字距从松到紧收拢成焦点（letter-spacing 由关键帧驱动，不落内联） */
+function gather(segs){
+  segs.forEach((seg, k) => {
+    anim(seg, [
+      { letterSpacing:'.32em', opacity:.1, transform:'scale(1.05)' },
+      { letterSpacing:'0em', opacity:1, transform:'none' },
+    ], { duration:700, delay:k * 40, easing:'cubic-bezier(.2,.8,.2,1)' });
+  });
+}
+function scalePulse(f, min, dur, delay){
+  anim(f, [{ transform:'scale(1)' }, { transform:`scale(${1 + (1 - min) * 1.6})` }, { transform:'scale(1)' }],
+    { duration: dur, delay, easing:'cubic-bezier(.3,.9,.3,1)' });
+}
+function colorPulse(f, color, dur, delay){
+  const base = getComputedStyle(f).color;
+  anim(f, [{ color: base }, { color }, { color }, { color: base }],
+    { duration: dur, delay, easing:'ease-in-out' });
+}
+function boldPulse(f, dur, delay){
+  anim(f, [
+    { webkitTextStroke:'0 currentColor', filter:'none' },
+    { webkitTextStroke:'.62px currentColor', filter:'drop-shadow(0 0 1.2px rgba(40,28,10,.45))' },
+    { webkitTextStroke:'0 currentColor', filter:'none' },
+  ], { duration: dur, delay, easing:'ease-in-out' });
+}
+/* 闪烁/忽明忽暗：改为不归零的墨色明暗，字始终可见——
+   归零的 steps 闪在段落已亮起后会读成"莫名其妙又闪一下"。 */
+function flash(f, times, delay){
+  const n = times || 2, kf = [{ filter:'brightness(1)', textShadow:'none' }];
+  for (let i = 0; i < n; i++) {
+    kf.push({ filter:'brightness(1.3)', textShadow:'0 0 10px rgba(244,204,124,.9)' });
+    kf.push({ filter:'brightness(1)', textShadow:'none' });
+  }
+  anim(f, kf, { duration: 260 * n, delay, easing:'ease-in-out' });
+}
+function dim(f, delay){
+  anim(f, [
+    { filter:'brightness(1)' },
+    { filter:'brightness(.82)' }, { filter:'brightness(1.12)' },
+    { filter:'brightness(.88)' }, { filter:'brightness(1)' },
+  ], { duration: 1000, delay, easing:'ease-in-out' });
+}
+function changeFont(a, b){
+  for (let i = a; i < b; i++) {
+    const f = chars[i].f;
+    const base = getComputedStyle(f).fontFamily;
+    anim(f, [{ fontFamily: base }, { fontFamily: "'XYKT','KaiTi',serif" }, { fontFamily: base }],
+      { duration: 700, delay: (i - a) * 14, easing:'ease-in-out' });
+  }
+}
+/* 添加下划线：真画一条线压在字基线下方（不是高亮块）。
+   opts.persist = true 时线划完不收 —— 作为 uline 标记保留到底 */
+function underline(a, b, opts){
+  const persist = !!(opts && opts.persist);
+  const kept = [];
+  const byPage = new Map();
+  for (let i = a; i < b; i++) {
+    const c = chars[i];
+    if (!byPage.has(c.page)) byPage.set(c.page, []);
+    byPage.get(c.page).push(c);
+  }
+  byPage.forEach((list, pi) => {
+    const page = pageEls[pi];
+    const lines = new Map();
+    list.forEach(c => {
+      const r = rectInPage(page, c.el);
+      const key = Math.round(r.y / 2);
+      if (!lines.has(key)) lines.set(key, []);
+      lines.get(key).push(r);
+    });
+    let k = 0;
+    lines.forEach(arr => {
+      const x0 = Math.min(...arr.map(r => r.x));
+      const x1 = Math.max(...arr.map(r => r.x + r.w));
+      const y = Math.max(...arr.map(r => r.y + r.h * .96));
+      const div = document.createElement('div');
+      div.className = 'ink';
+      div.style.left = (x0 - .3) + 'mm';
+      div.style.top = y + 'mm';
+      div.style.width = (x1 - x0 + .6) + 'mm';
+      page.appendChild(div);
+      anim(div, [{ transform:'scaleX(0)' }, { transform:'scaleX(1)' }],
+        { duration: 460, delay: k * 130, easing:'cubic-bezier(.3,.9,.2,1)', fill:'both' });
+      if (persist) {
+        kept.push(div);
+      } else {
+        held.add(div);
+        setTimeout(() => {
+          const fade = div.animate([{ opacity:1 }, { opacity:0 }], { duration: 900, fill:'forwards' });
+          fade.onfinish = () => { div.remove(); held.delete(div); };
+        }, 2600);
+      }
+      k++;
+    });
+  });
+  return kept;
+}
+
+/* =========================================================
+   数据标记：把"重点"用排版本身钉在纸上 ——
+   金额=红字加粗放大 · 比例=金色斜体 · 数量=蓝墨放大 · 期限=楷体棕字
+   标题=head加粗钉住 · 关键词=strong描边 · 条件句=cond金墨
+   与闪一下就走的动画不同：标记播完就永久留在纸上，
+   越读标记越多，读到后面一页纸上的重点自己浮出来。
+   ========================================================= */
+/* 强调只改字形（字号/字重/颜色/字体），不用 transform:scale ——
+   .f 是 inline-block，scale 会溢出压住相邻字；字号放大会推开后续字，不遮挡。 */
+const MARKS = {
+  money: { color:'#B33A33', weight:700, fs:1.06, stroke:'.45px currentColor' },   // 金额
+  pct:   { color:'#9C5B10', italic:true, fs:1.04 },                               // 比例/百分比
+  count: { color:'#3A5F8A', weight:700, fs:1.06, stroke:'.4px currentColor' },    // 数量
+  date:  { color:'#7A4A12', weight:700, stroke:'.4px currentColor', kai:true },   // 期限/日期
+  head:  { weight:700 },                                                          // 标题钉住：只加字重，不描边（描边会让宋体标题糊成一团）
+  strong:{ weight:700, stroke:'.5px currentColor' },                              // 关键词加粗
+  cond:  { color:'#8A5A16', stroke:'.35px currentColor' },                        // 条件句金墨
+  sign:  { kai:true },                                                            // 落款楷体（签过名）
+  uline: {},                                                                      // 下划线不收
+};
+let markEntries = [];        // { idx: 事件序号, chars: [字符下标], segs, segCounts, inks }
+const markStyles = new Map(); // 字符下标 → 落定后的内联样式（resetFx 原样放回）
+const markSegCount = new Map(); // seg → 带标记字符数（归零才摘 has-mark）
+function markStylesFor(type){
+  const m = MARKS[type] || MARKS.strong;
+  const st = {};
+  if (m.color) st.color = m.color;
+  if (m.fs) st.fontSize = (m.fs * 100).toFixed(0) + '%';
+  if (m.weight) st.fontWeight = String(m.weight);
+  if (m.italic) st.fontStyle = 'italic';
+  if (m.stroke) st.webkitTextStroke = m.stroke;
+  if (m.kai) st.fontFamily = "'XYKT','KaiTi','楷体',serif";
+  return st;
+}
+/* 落定（无动画）：样式写进内联并登记，resetFx 不摘 */
+function applyMark(a, b, type, evIdx){
+  const st = markStylesFor(type);
+  const idxs = [], segCounts = new Map();
+  for (let i = a; i < b; i++) {
+    const c = chars[i];
+    if (!c) continue;
+    idxs.push(i);
+    Object.assign(c.f.style, st);
+    const seg = c.seg;
+    const cnt = markSegCount.get(seg) || 0;
+    if (cnt === 0) seg.classList.add('has-mark');
+    markSegCount.set(seg, cnt + 1);
+    segCounts.set(seg, (segCounts.get(seg) || 0) + 1);
+  }
+  const entry = { idx: evIdx, chars: idxs, segCounts, inks: [] };
+  markEntries.push(entry);
+  idxs.forEach(i => markStyles.set(i, st));
+  return entry;
+}
+/* 数据落定：样式先落地、全程可见，只叠一层墨色脉冲点亮。
+   旧版先 opacity:0 再弹入，动画被打断/重播时会"显示→消失→显示"——彻底去掉藏显。 */
+function dataMark(a, b, type, evIdx){
+  const st = markStylesFor(type);
+  for (let i = a; i < b; i++) {
+    const c = chars[i];
+    if (!c) continue;
+    const f = c.f;
+    const base = getComputedStyle(f).color;   // 必须在落色之前取，否则读到的是标记色
+    const col = st.color || base;
+    Object.assign(f.style, st);               // 立即落定，之后任何时刻都看得见
+    anim(f, [
+      { color: base, textShadow: '0 0 0 rgba(0,0,0,0)' },
+      { color: col,  textShadow: '0 0 1.1mm ' + col, offset: .42 },
+      { color: col,  textShadow: '0 0 0 rgba(0,0,0,0)' },
+    ], { duration: 460, delay: 110 + (i - a) * 38, easing:'ease-out' });
+  }
+  applyMark(a, b, type, evIdx);
+}
+/* 跳转/重播时，把这个事件点之后的标记摘掉（之前的留着，像已批注过的纸） */
+function clearMarksFrom(evIdx){
+  markEntries = markEntries.filter(e => {
+    if (e.idx < evIdx) return true;
+    e.chars.forEach(i => {
+      const f = chars[i].f;
+      ['color','transform','fontStyle','fontFamily','webkitTextStroke','opacity']
+        .forEach(k => f.style[k] = '');
+      markStyles.delete(i);
+    });
+    e.segCounts.forEach((n, seg) => {
+      const rem = (markSegCount.get(seg) || 0) - n;
+      if (rem <= 0) { markSegCount.delete(seg); seg.classList.remove('has-mark'); }
+      else markSegCount.set(seg, rem);
+    });
+    (e.inks || []).forEach(d => { if (d.parentNode) d.remove(); });
+    return false;
+  });
+}
+
+/* ---------- 印章（保留 8099 观感，修了环形字倒向的 bug） ---------- */
+function sealStar(cx, cy, R, r){
+  const pts = [];
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? R : r;
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    pts.push((cx + rad * Math.cos(a)).toFixed(2) + ',' + (cy + rad * Math.sin(a)).toFixed(2));
+  }
+  return pts.join(' ');
+}
+function sealSvg(name){
+  name = String(name || '文档专用章').replace(/\s/g, '');
+  const R = 52, RIN = 43, RB = 43.4;
+  const fs = 7.0, ls = 1.5;
+  const arcLen = Math.PI * RB;
+  const textLen = [...name].length * (fs + ls);
+  const start = Math.max(1.5, Math.min(46, ((arcLen - textLen) / 2) / arcLen * 100));
+  return `
+  <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+    <defs><path id="sealArc" d="M${(60 - RB).toFixed(2)},60 A${RB},${RB} 0 0 1 ${(60 + RB).toFixed(2)},60" fill="none"/></defs>
+    <circle cx="60" cy="60" r="${R}" fill="none" stroke="#B3271E" stroke-width="3.6" opacity=".93"/>
+    <circle cx="60" cy="60" r="${RIN}" fill="none" stroke="#B3271E" stroke-width="1" opacity=".62"/>
+    <text font-size="${fs}" fill="#B3271E" letter-spacing="${ls}"
+      font-family="Songti SC,SimSun,serif" font-weight="600">
+      <textPath href="#sealArc" startOffset="${start.toFixed(2)}%">${esc(name)}</textPath>
+    </text>
+    <polygon points="${sealStar(60, 60, 15.4, 6.1)}" fill="#B3271E" opacity=".95"/>
+    <text x="60" y="91" text-anchor="middle" font-size="6.6" fill="#B3271E"
+      font-family="Songti SC,SimSun,serif" letter-spacing="1.6">专用章</text>
+  </svg>`;
+}
+function esc(s){ return String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])); }
+
+let sealEl = null, sealRipple = null, sealStampIdx = -1;
+/* 签名用钢笔：真实造型——笔帽金夹 + 笔身高光 + 锥形笔尖（尖端在 viewBox 10,98） */
+const PEN_SVG = `<svg viewBox="0 0 30 100" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="pBody" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#243040"/><stop offset=".34" stop-color="#0A1017"/>
+      <stop offset=".62" stop-color="#1B2633"/><stop offset="1" stop-color="#070B10"/>
+    </linearGradient>
+    <linearGradient id="pGold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#CFB378"/><stop offset=".5" stop-color="#A98745"/><stop offset="1" stop-color="#6E5524"/>
+    </linearGradient>
+    <linearGradient id="pSteel" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F2F5F8"/><stop offset=".45" stop-color="#AAB6C4"/><stop offset="1" stop-color="#6E7A88"/>
+    </linearGradient>
+  </defs>
+  <!-- 笔帽 + 金夹 -->
+  <path d="M9 4 Q15 1 21 4 L20 30 Q15 32 10 30 Z" fill="url(#pBody)"/>
+  <path d="M17.6 5 Q20 4.4 19.6 8 L18 24 Q17 25 16.2 24 Z" fill="url(#pGold)"/>
+  <rect x="9" y="29" width="12" height="3" rx="1" fill="url(#pGold)"/>
+  <!-- 笔身 -->
+  <path d="M10 32 Q15 34 20 32 L16 63 Q14 66 12 63 Z" fill="url(#pBody)"/>
+  <path d="M12.2 34 Q13 34.6 12.8 37 L10.6 61 Q10 60 10.4 58 Z" fill="#516073" opacity=".55"/>
+  <!-- 握位 -->
+  <path d="M12 63 Q14 65 16 63 L14.2 74 Q13 75.2 12.4 73.8 Z" fill="#121820"/>
+  <path d="M12.2 66 L15.6 66 M12.3 69 L15.3 69 M12.5 72 L15 72" stroke="#2C3745" stroke-width=".8"/>
+  <!-- 笔尖 -->
+  <path d="M12.4 74 Q13 75 13.8 74 L12.6 90 Q10.6 94 10 98 Q10.6 92 11.4 88 Z" fill="url(#pSteel)"/>
+  <path d="M11.3 82 L12.2 82" stroke="#5C6877" stroke-width=".7"/>
+  <circle cx="10" cy="98" r="1.05" fill="#101820"/>
+</svg>`;
+/* 印章实体：圆形印面 + 短柄的公章 —— 敦实、克制，压下去抬起留红印 */
+const SEAL_TOOL_SVG = `<svg viewBox="0 0 88 96" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="stWood" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5A1E17"/><stop offset=".3" stop-color="#A54535"/>
+      <stop offset=".62" stop-color="#8A3226"/><stop offset="1" stop-color="#481410"/>
+    </linearGradient>
+    <linearGradient id="stBrass" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#93732F"/><stop offset=".5" stop-color="#CFAD5E"/><stop offset="1" stop-color="#7B5E22"/>
+    </linearGradient>
+  </defs>
+  <!-- 圆润握把 -->
+  <ellipse cx="44" cy="14" rx="15" ry="7" fill="#8A3226"/>
+  <path d="M29 14 Q26 22 29 28 L59 28 Q62 22 59 14 Z" fill="url(#stWood)"/>
+  <ellipse cx="44" cy="14" rx="15" ry="7" fill="none" stroke="#3E110D" stroke-width=".8"/>
+  <!-- 短粗章体 -->
+  <path d="M26 28 Q44 33 62 28 L64 64 Q44 70 24 64 Z" fill="url(#stWood)"/>
+  <path d="M30 30 Q31 31 31 46 L30 62" stroke="#C96A55" stroke-width="1.2" opacity=".42" fill="none"/>
+  <!-- 黄铜箍 -->
+  <ellipse cx="44" cy="64" rx="20" ry="5.5" fill="url(#stBrass)"/>
+  <rect x="24" y="64" width="40" height="6" fill="url(#stBrass)"/>
+  <!-- 圆形印面 -->
+  <path d="M25 70 Q44 76 63 70 L60 84 Q44 89 28 84 Z" fill="#6E231B"/>
+  <ellipse cx="44" cy="84" rx="16" ry="4.6" fill="#B23A2C"/>
+  <ellipse cx="44" cy="84" rx="14" ry="3.6" fill="none" stroke="#8E2B20" stroke-width="1"/>
+</svg>`;
+/* 落款 = 现场签名：一支斜握钢笔（笔尖左下、笔身右上），笔尖沿字底滑过并带笔锋起伏，
+   每个字用 clip-path 从左往右"写出"——墨随笔尖出，不是整字浮现。
+   写完笔收、印落，签名以楷体标记保留到底。 */
+function fxSeal(ev){
+  const signIdx = paras.findIndex(p => p.k === 'sign');
+  if (signIdx < 0) return;
+  const signSegs = paras[signIdx].segs.map(segElByKey).filter(Boolean);
+  const dateIdx = signIdx + 1;
+  const dateSegs = (paras[dateIdx] && paras[dateIdx].k === 'date') ? paras[dateIdx].segs.map(segElByKey).filter(Boolean) : [];
+  const pc = paraChars[signIdx] || [];
+  const page = paras[signIdx] ? pageEls[paras[signIdx].page] : null;
+  if (!page || !pc.length) return;
+
+  const STEP = 150;                       // 一笔一字 150ms
+  const START = 80;
+  /* 笔：绝对定位在第一个字的左下，走位全靠 transform（mm→px，zoom 会整体缩放） */
+  const pen = document.createElement('div');
+  pen.className = 'pen';
+  pen.innerHTML = PEN_SVG;
+  page.appendChild(pen);
+  held.add(pen);
+  const r0 = rectInPage(page, chars[pc[0]].el);
+  const bx = r0.x, by = r0.y + r0.h * .8;
+  pen.style.left = bx + 'mm';
+  pen.style.top = by + 'mm';
+  pen.style.opacity = '1';
+
+  /* 全程走位：斜握下笔尖沿字底滑过，带轻微笔锋起伏 —— 不再竖直往下戳 */
+  const kf = [];
+  const P = (x, y) => 'translate(' + ((x - bx) * MM).toFixed(1) + 'px,' + ((y - by) * MM).toFixed(1) + 'px)';
+  const rects = pc.map(ci => rectInPage(page, chars[ci].el));
+  rects.forEach((r, i) => {
+    const t0 = i === 0 ? 0 : START + i * STEP;
+    const ly = r.y + r.h * .78;
+    const push = (t, x, y, rot) => kf.push({
+      offset: Math.max(0, Math.min(1, t / (START + pc.length * STEP))),
+      transform: P(x, y) + ' rotate(' + rot + 'deg)',
+    });
+    push(t0,              r.x,           ly,            -1.6);  // 落笔
+    push(t0 + STEP * .18, r.x + r.w*.18, ly + r.h*.10,    .5);  // 起笔顿锋
+    push(t0 + STEP * .46, r.x + r.w*.58, ly - r.h*.06,   -.6);  // 横行提锋
+    push(t0 + STEP * .68, r.x + r.w*.92, ly,             1.0);  // 收笔
+    if (i < rects.length - 1) {
+      const rn = rects[i + 1];
+      push(t0 + STEP * .86, (r.x + r.w*.92 + rn.x) / 2,
+           Math.min(ly, rn.y + rn.h*.78) - 2.2, 1.8);            // 轻抬移向下一字
+    }
+  });
+  kf.push({ offset: 1, transform: kf[kf.length - 1].transform });
+  anim(pen, kf, { duration: START + pc.length * STEP + 140, easing: 'linear', fill: 'both' });
+
+  /* 每个字：楷体 + clip-path 从左往右写出 —— 墨随笔尖出 */
+  pc.forEach((ci, i) => {
+    const f = chars[ci].f;
+    f.style.fontFamily = "'XYKT','KaiTi','楷体',serif";
+    anim(f, [
+      { clipPath: 'inset(-12% 106% -12% -6%)' },
+      { clipPath: 'inset(-12% -6% -12% -6%)' },
+    ], { duration: STEP * .68, delay: START + i * STEP, easing: 'linear', fill: 'both' });
+  });
+  /* 不画底线：签名本身就是墨，额外一道线会显得像下划线、不自然 */
+  /* 收笔 */
+  preTimers.push(setTimeout(() => { pen.style.opacity = '0'; }, START + pc.length * STEP + 80));
+  /* 日期随后浮现 */
+  if (dateSegs.length) {
+    const list = dateSegs.flatMap(seg => [...seg.querySelectorAll('.f')]);
+    list.forEach((f, i) => anim(f, [{ opacity: 0 }, { opacity: 1 }],
+      { duration: 420, delay: START + pc.length * STEP * .6 + i * 26, easing: 'ease-out', fill: 'both' }));
+  }
+  /* 签名以楷体落定 —— "签过了" */
+  applyMark(pc[0], pc[pc.length - 1] + 1, 'sign', ev ? ev.no - 1 : 0);
+  preTimers.push(setTimeout(() => stampSeal(ev ? ev.no - 1 : 0), START + pc.length * STEP + 300));
+}
+function segElByKey(key){
+  const [pi, id] = String(key).split('|');
+  const page = pageEls[+pi];
+  return page ? page.querySelector(`.seg[data-id="${id}"]`) : null;
+}
+function stampSeal(idx){
+  sealStampIdx = typeof idx === 'number' ? idx : 0;
+  const signIdx = paras.findIndex(p => p.k === 'sign');
+  if (signIdx < 0) return;
+  const signSeg = segElByKey(paras[signIdx].segs[0]);
+  if (!signSeg) return;
+  const pi = paras[signIdx].page;
+  const page = pageEls[pi];
+  const r1 = rectInPage(page, signSeg);
+  /* 公文盖章压在落款末尾偏下（骑缝压签名），不盖在日期上。
+     x 取落款右端往回一点，y 取落款底边往下压住字形。 */
+  const cx = r1.x + r1.w * .74;
+  const cy = r1.y + r1.h * .78;
+  const size = 38;
+
+  if (!sealEl) {
+    sealEl = document.createElement('div');
+    sealEl.className = 'seal';
+    sealEl.innerHTML = sealSvg(paras[signIdx].t);
+  }
+  if (sealEl.parentNode !== page) page.appendChild(sealEl);
+  sealEl.style.left = (cx - size / 2) + 'mm';
+  sealEl.style.top = (cy - size / 2) + 'mm';
+
+  /* ---------- 印章动画：举起→干脆压下→短暂停实→抬起离场 ---------- */
+  const DUR = 920, HIT = Math.round(DUR * .52);      // 冲击 ≈ 478ms
+  sealEl.style.opacity = '0';                       // 章印先不出现，等章压下去
+  sealEl.getAnimations().forEach(a => { try { a.cancel(); } catch (e) {} });
+
+  const tool = document.createElement('div');
+  tool.className = 'seal-tool';
+  tool.innerHTML = SEAL_TOOL_SVG;
+  tool.style.left = (cx - 12) + 'mm';
+  tool.style.top = (cy - 22) + 'mm';                // 章底（svg y≈84/96）对准印文中心
+  page.appendChild(tool);
+  held.add(tool);
+  const toolAnim = anim(tool, [
+    { opacity: 0, transform: 'translateY(-20mm) scale(1.04)' },
+    { opacity: 1, transform: 'translateY(-13mm) scale(1.02)', offset: .14 },
+    { opacity: 1, transform: 'translateY(-12mm) scale(1.02)', offset: .28 },  // 悬停瞄准
+    { opacity: 1, transform: 'translateY(0) scale(1)', offset: .52, easing: 'cubic-bezier(.5,0,.85,.4)' }, // 压下
+    { opacity: 1, transform: 'translateY(.8mm) scale(.99)', offset: .58 },    // 压实
+    { opacity: 1, transform: 'translateY(-8mm) scale(1.01)', offset: .78 },   // 抬起
+    { opacity: 0, transform: 'translateY(-18mm) scale(1.03)' },               // 离场
+  ], { duration: DUR, easing: 'cubic-bezier(.3,.1,.3,1)', fill: 'both' });
+  toolAnim.onfinish = () => { try { toolAnim.cancel(); } catch (e) {} tool.style.opacity = '0'; };
+
+  /* 冲击时刻：红印压出来，此后永久留纸 —— 不撒屑、不震屏、不画涟漪 */
+  preTimers.push(setTimeout(() => {
+    if (!sealEl.isConnected) return;
+    sealEl.style.opacity = '.9';
+    anim(sealEl, [
+      { opacity: 0,   transform: 'rotate(-14deg) scale(.94)', filter: 'blur(1px)' },
+      { opacity: .9,  transform: 'rotate(-14deg) scale(1)',   filter: 'blur(0)', offset: .76 },
+      { opacity: .89, transform: 'rotate(-14deg) scale(1)',   filter: 'blur(0)' },
+    ], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  }, HIT));
+}
+
+/* ---------- 粒子 ---------- */
+const cv = $('#fx'), ctx2d = cv.getContext('2d');
+let parts = [], praf = 0;
+function fitCanvas(){
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+fitCanvas();
+window.addEventListener('resize', fitCanvas);
+function burst(x, y, color, n){
+  for (let i = 0; i < (n || 24); i++){
+    const a = Math.random() * Math.PI * 2, sp = .8 + Math.random() * 4.2;
+    parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - .8,
+                 life: 1, size: .8 + Math.random() * 2.2, color });
+  }
+  if (!praf) praf = requestAnimationFrame(stepParts);
+}
+function stepParts(){
+  ctx2d.clearRect(0, 0, innerWidth, innerHeight);
+  parts = parts.filter(p => p.life > 0);
+  parts.forEach(p => {
+    p.x += p.vx; p.y += p.vy; p.vy += .06; p.vx *= .985; p.life -= .014;
+    ctx2d.globalAlpha = Math.max(0, p.life);
+    ctx2d.fillStyle = p.color;
+    ctx2d.beginPath();
+    ctx2d.arc(p.x, p.y, p.size * Math.max(.4, p.life), 0, Math.PI * 2);
+    ctx2d.fill();
+  });
+  ctx2d.globalAlpha = 1;
+  praf = parts.length ? requestAnimationFrame(stepParts) : 0;
+}
+
+/* =========================================================
+   演出层（照 8099）
+   - 一幕一段：当前段全亮 + 左缘柔光，其余段 26% + 轻模糊
+   - 每幕叠层：段落瀑布、目标聚光、光扫、光痕、金屑
+   纸面始终是白的，不做暗场挖洞。
+   ========================================================= */
+function segsOfPara(pi){
+  const p = paras[pi];
+  if (!p) return [];
+  return p.segs.map(k => {
+    const bar = k.indexOf('|');
+    const page = pageEls[+k.slice(0, bar)];
+    if (!page) return null;
+    return page.querySelector('.seg[data-id="' + k.slice(bar + 1) + '"]');
+  }).filter(Boolean);
+}
+function clearAct(){
+  stageEl.querySelectorAll('.seg.is-act').forEach(el => {
+    el.classList.remove('is-act');
+    el.style.transitionDelay = '';
+  });
+  const g = document.getElementById('paraGlow');
+  if (g) g.classList.remove('on');
+  hideHitGlow();
+  stageEl.classList.remove('performing', 'mood-open', 'mood-alert', 'mood-focus', 'mood-seal');
+}
+/* 当前段的纸面柔光：一团贴在该段包围盒左缘的暖光 */
+function showParaGlow(segs){
+  if (!segs.length) {
+    /* 取不到段落时用命中的这几行兜底 */
+    return;
+  }
+  const page = segs[0].closest('.page');
+  if (!page) return;
+  let g = document.getElementById('paraGlow');
+  if (!g) { g = document.createElement('div'); g.id = 'paraGlow'; }
+  if (g.parentNode !== page) page.appendChild(g);
+
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  segs.forEach(s => {
+    const r = rectInPage(page, s);
+    x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y);
+    x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
+  });
+  g.style.left = (x0 - 5).toFixed(2) + 'mm';
+  g.style.top = (y0 - 3).toFixed(2) + 'mm';
+  g.style.width = (x1 - x0 + 10).toFixed(2) + 'mm';
+  g.style.height = (y1 - y0 + 6).toFixed(2) + 'mm';
+  g.classList.add('on');
+}
+/* 整页场记色：一幕一种情绪 */
+function setMood(ev){
+  stageEl.classList.remove('mood-open', 'mood-alert', 'mood-focus', 'mood-seal');
+  if (!ev) return;
+  if (ev.kind === 'sign') stageEl.classList.add('mood-seal');
+  else if (/^(闪烁|闪烁一次|加粗闪烁|弹跳|暖光落定)$/.test(ev.anim)) stageEl.classList.add('mood-alert');
+  else if (/^(放大\/缩小|缩放|数据落定)$/.test(ev.anim)) stageEl.classList.add('mood-focus');
+  else if (/^(上移入|缓慢进入|出现|左移入|右移入)$/.test(ev.anim)) stageEl.classList.add('mood-open');
+}
+/* 目标聚光 + 光扫 + 金屑：每一幕都叠一层贴着字的柔光 */
+let hitGlowEl = null;
+function hitBox(page, segs){
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  segs.forEach(s => {
+    const r = rectInPage(page, s);
+    x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y);
+    x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
+  });
+  return { x0, y0, x1, y1 };
+}
+function showHitGlow(segs, tone){
+  if (!segs.length) return;
+  const page = segs[0].closest('.page');
+  if (!page) return;
+  if (!hitGlowEl) { hitGlowEl = document.createElement('div'); hitGlowEl.id = 'hitGlow'; }
+  if (hitGlowEl.parentNode !== page) page.appendChild(hitGlowEl);
+  const b = hitBox(page, segs);
+  /* 光团要有上限：整行标题包围盒很宽，×1.5 会糊满整页 —— 那不叫聚光 */
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  const w = Math.min(98, Math.max(26, (b.x1 - b.x0) * 1.04));
+  const h = Math.min(22, Math.max(9, (b.y1 - b.y0) * 1.7));
+  hitGlowEl.className = tone || '';
+  hitGlowEl.style.transition = 'none';
+  hitGlowEl.style.opacity = '0';
+  hitGlowEl.style.left = (cx - w / 2).toFixed(2) + 'mm';
+  hitGlowEl.style.top = (cy - h / 2).toFixed(2) + 'mm';
+  hitGlowEl.style.width = w.toFixed(2) + 'mm';
+  hitGlowEl.style.height = h.toFixed(2) + 'mm';
+  void hitGlowEl.offsetWidth;
+  hitGlowEl.style.transition = '';
+  hitGlowEl.style.opacity = '1';
+}
+function hideHitGlow(){
+  if (hitGlowEl) hitGlowEl.style.opacity = '0';
+}
+/* 光扫：一道竖白光从目标左侧划到右侧 */
+function sweep(segs, dur){
+  if (!segs.length) return;
+  const page = segs[0].closest('.page');
+  if (!page) return;
+  const b = hitBox(page, segs);
+  const d = document.createElement('div');
+  d.className = 'sweep';
+  const w = Math.max(6, (b.x1 - b.x0) * .30);
+  d.style.left = b.x0.toFixed(2) + 'mm';
+  d.style.top = (b.y0 - 1.4).toFixed(2) + 'mm';
+  d.style.width = w.toFixed(2) + 'mm';
+  d.style.height = (b.y1 - b.y0 + 2.8).toFixed(2) + 'mm';
+  page.appendChild(d);
+  held.add(d);
+  const a = d.animate([
+    { transform:'translateX(' + (-w * .5) + 'mm)', opacity:0 },
+    { opacity:.95, offset:.22 },
+    { opacity:.85, offset:.72 },
+    { transform:'translateX(' + (b.x1 - b.x0 + w * .4) + 'mm)', opacity:0 },
+  ], { duration: dur || 620, easing:'cubic-bezier(.35,.1,.25,1)' });
+  a.onfinish = () => { d.remove(); held.delete(d); };
+  live.push(a);
+}
+/* 光痕：目标末行下面一划，给"读到这儿"一个落点 */
+function hintLine(segs){
+  if (!segs.length) return;
+  const page = segs[0].closest('.page');
+  if (!page) return;
+  const b = hitBox(page, segs);
+  const d = document.createElement('div');
+  d.className = 'hintline';
+  d.style.left = (b.x0 - .4).toFixed(2) + 'mm';
+  d.style.top = (b.y1 + .25).toFixed(2) + 'mm';
+  d.style.width = (b.x1 - b.x0 + .8).toFixed(2) + 'mm';
+  page.appendChild(d);
+  held.add(d);
+  const a = d.animate([
+    { transform: 'scaleX(0)', opacity: 0 },
+    { transform: 'scaleX(1)', opacity: 1, offset: .5 },
+    { transform: 'scaleX(1)', opacity: 1, offset: .74 },
+    { transform: 'scaleX(1)', opacity: 0 },
+  ], { duration: 1700, easing: 'cubic-bezier(.32,.8,.2,1)' });
+  a.onfinish = () => { d.remove(); held.delete(d); };
+  live.push(a);
+}
+/* 金屑：强调类在目标中心撒一小把，不糊画面 */
+function sprinkle(segs, tone){
+  if (!segs.length) return;
+  const b = hitBox(segs[0].closest('.page'), segs);
+  const page = segs[0].closest('.page');
+  if (!page) return;
+  const pr = page.getBoundingClientRect();
+  const z = zoomVal();
+  const cx = pr.left + ((b.x0 + b.x1) / 2) * MM * z;
+  const cy = pr.top + ((b.y0 + b.y1) / 2) * MM * z;
+  burst(cx, cy, tone === 'red' ? '#D9544A' : (tone === 'teal' ? '#6FD8C8' : '#E8B860'), 12);
+}
+
+/* 每一行的横向范围 */
+let lineMap = new Map();
+function buildLineMap(){
+  lineMap = new Map();
+  pageEls.forEach((page, pi) => {
+    page.querySelectorAll('.seg').forEach(el => {
+      const key = pi + '|' + el.style.top;
+      const r = rectInPage(page, el);
+      const v = lineMap.get(key) || { x0: Infinity, x1: -Infinity };
+      v.x0 = Math.min(v.x0, r.x); v.x1 = Math.max(v.x1, r.x + r.w);
+      lineMap.set(key, v);
+    });
+  });
+}
+
+/* =========================================================
+   事件表：按文章的语义排，动画名用阅读器自带的
+   （每条 target 都在全文里校验过唯一命中）
+   ========================================================= */
+const EVENT_DEFS = [
+  /* ---- 第 1 页：红头 / 文号 / 标题 / 主送 / 正文 / 落款 ---- */
+  { anim:'缓慢进入', target:'南通市人民政府文件', tag:'红头',
+    why:'红头是这份文件的门面，从下方缓慢落定，不上来就闪。' },
+  { anim:'出现', target:'通政规〔2020〕4号', tag:'文号',
+    why:'文号是文件的身份证号，直接出现，不给它加戏。' },
+  { anim:'上移入', mark:'head', target:'南通市人民政府关于印发《关于支持科技创新型企业发展政策的实施意见》的通知', tag:'标题',
+    why:'公文标题从上方落到版心，是"发文"这个动作本身；落定后加粗钉住。' },
+  { anim:'左移入', target:'各县（市）、区人民政府，南通经济技术开发区、苏通科技产业园区、通州湾示范区管委会，市有关部门和单位：', tag:'主送机关',
+    why:'主送机关是一串受文单位，从左侧推进来，像点名单。' },
+  { anim:'沉墨落定', mark:'strong', target:'十五届市政府第57次常务会议审议通过', tag:'审议通过',
+    why:'这句话是全文的合法性来源，沉稳落定并加粗钉住，"这是审议过的"留到底。' },
+  { anim:'添加下划线', mark:'uline', target:'现印发给你们，请认真贯彻执行。', tag:'执行要求',
+    why:'全文唯一要你动手的一句，线划了就不收 —— 执行要求一直压在纸上。' },
+  { anim:'缩放', kind:'sign', tag:'落款',
+    why:'落款像现场签名：斜握的钢笔逐字写出，写完笔收、章落留印。' },
+  { anim:'出现', target:'（此件公开发布）', tag:'公开属性',
+    why:'公开属性是附注，轻轻出现即可。' },
+
+  /* ---- 第 2 页：正文标题 / 导语 / 一、总体目标 / 认定标准 ---- */
+  { anim:'上移入', mark:'head', target:'关于支持科技创新型企业发展政策的实施意见', nth:3, tag:'正标题',
+    why:'附件正文的标题，同一套"从上方落定"的动作，与主文件标题呼应。' },
+  { anim:'上升', mark:'strong', target:'努力把南通打造成新兴科创名城', tag:'愿景',
+    why:'全篇唯一一句口号式的愿景，往上提一次再落成加粗，愿景钉在纸上。' },
+  { anim:'沉墨落定', mark:'head', target:'一、总体目标', tag:'章节',
+    why:'章节标题全篇统一"沉墨落定"：整行轻轻上浮到全亮并加粗钉住 —— 见到这一拍就是换章。' },
+  { anim:'沉墨落定', mark:'date', target:'到2025年', tag:'时间节点',
+    why:'时间点轻轻落定，落成楷体棕字 —— 期限类数字全篇一个样式。' },
+  { anim:'数据落定', mark:'count', target:'500家、100家、10家', tag:'三年目标',
+    why:'三个目标数是全篇的锚，落成蓝墨大一号，之后一直留在纸上。' },
+  { anim:'沉墨落定', mark:'head', target:'二、认定标准', tag:'章节',
+    why:'认定标准是分水岭，章节统一沉墨落定，加粗钉住。' },
+  { anim:'沉墨落定', mark:'strong', target:'科创板上市培育企业标准', tag:'培育主体',
+    why:'三类培育主体里最特殊的一类（要上市），沉稳落定再加粗。' },
+  { anim:'数据落定', mark:'pct', sub:'30%', target:'年均增长30%以上', tag:'认定门槛',
+    why:'30% 是硬门槛，落成金色斜体，读完全篇它还留在那儿。' },
+  { anim:'数据落定', mark:'pct', sub:'40%', target:'年均增长40%以上', tag:'认定门槛',
+    why:'同一位置的第二档门槛，同样落成金色斜体，30% 与 40% 直接对比。' },
+  { anim:'数据落定', mark:'money', sub:['3000万元','1亿元'], target:'达3000万元以上或估值达1亿元以上', tag:'认定门槛',
+    why:'"或"字前后是两个并列口径，两个数一起落成红字，口径一眼对齐。' },
+  { anim:'数据落定', mark:'pct', sub:['5%','10%'], target:'达到5%以上（软件企业达到10%以上）', tag:'研发强度',
+    why:'括号里还有一个 10%，两个比例一起落成金色斜体，两条线一起被看到。' },
+  { anim:'数据落定', mark:'count', sub:'5件', target:'发明专利5件以上', tag:'知识产权',
+    why:'数量门槛，5 件落成蓝墨，和目标数同一套强调。' },
+  { anim:'数据落定', mark:'pct', sub:'20%', target:'复合增长率达到20%', tag:'增速',
+    why:'复合指标是时间序列的斜率，20% 落成金色斜体。' },
+  { anim:'数据落定', mark:'money', sub:'2亿元', target:'年营业收入超过2亿元', tag:'规模',
+    why:'规模门槛，2 亿落成红字压住段落末尾。' },
+
+  /* ---- 第 3 页：三、政策意见 / 九条政策 ---- */
+  { anim:'沉墨落定', mark:'head', target:'三、政策意见', tag:'章节',
+    why:'进入政策条款，换气口 —— 章节统一沉墨落定。' },
+  { anim:'擦除', mark:'head', target:'（一）给予入库培育补助', tag:'条款',
+    why:'条款标题全篇统一"写出"：从左往右擦出来再钉住，像抄条款名。' },
+  { anim:'数据落定', mark:'money', sub:['60万元','240万元','600万元'], target:'60万元、240万元、600万元分三年', tag:'补助标准',
+    why:'三档金额是这条政策的核心，三个数一起落成红字，梯度看得出来。' },
+  { anim:'擦除', mark:'head', target:'（二）给予企业信贷支持', tag:'条款',
+    why:'条款统一写出，不再各演各的方向。' },
+  { anim:'添加下划线', mark:'uline', target:'“科创贷”风险补偿专项资金', tag:'专名',
+    why:'新设的专户资金，线划了就不收，名字一直留着。' },
+  { anim:'数据落定', mark:'pct', sub:'80%', target:'承担比例最高达80%', tag:'分担比例',
+    why:'80% 是银行最关心的数，落成金色斜体。' },
+  { anim:'数据落定', mark:'money', target:'600万元、1000万元、2000万元', tag:'授信额度',
+    why:'三档授信额度，落成红字 —— 额度就是钱，和补助金额用同一套强调语言。' },
+
+  /* ---- 第 4 页：（三）股权 /（四）配套 /（五）合作 /（六）奖励 ---- */
+  { anim:'擦除', mark:'head', target:'（三）给予企业股权投资', tag:'条款',
+    why:'条款统一写出 —— 这一条讲的是"把补助换成股权"。' },
+  { anim:'数据落定', mark:'money', sub:'2000万元', target:'单个项目的累计投资额最高2000万元', tag:'投资上限',
+    why:'股权投资的上限，2000 万落成红字压住。' },
+  { anim:'数据落定', mark:'date', sub:'5年', target:'股权投资期限最高可至5年', tag:'时限',
+    why:'5 年是退出期限，换成楷体棕字，像批注一样提醒这是有时限的。' },
+  { anim:'擦除', mark:'head', target:'（四）给予研发项目配套', tag:'条款',
+    why:'条款统一写出，配套资金这条从左往右亮出来。' },
+  { anim:'数据落定', mark:'pct', sub:'1:0.5', target:'按1:0.5比例给予配套', tag:'配套比例',
+    why:'"1:0.5"是一个比例关系，落成金色斜体，两个数对齐看。' },
+  { anim:'擦除', mark:'head', target:'（五）给予合作经费补助', tag:'条款',
+    why:'条款统一写出，校企合作这条从左往右亮出来。' },
+  { anim:'数据落定', mark:'money', sub:['500万元','200万元'], target:'最高可分别给予500万元、200万元', tag:'配套补助',
+    why:'两个上限并排，一起落成红字，在同一个节奏里被读到。' },
+  { anim:'数据落定', mark:'pct', sub:'50%', target:'按企业实际支付合同开发费用的50%给予补助', tag:'补助比例',
+    why:'50% 是这条政策的实际力度，落成金色斜体。' },
+  { anim:'擦除', mark:'head', target:'（六）给予高端发展奖励', tag:'条款',
+    why:'条款统一写出，奖励这条从左往右亮出来。' },
+  { anim:'擦除', mark:'head', target:'（七）给予引进人才补贴', tag:'条款',
+    why:'条款统一写出，人才补贴这条从左往右亮出来。' },
+  { anim:'数据落定', mark:'money', sub:'200万元', target:'奖励200万元', tag:'高端奖励',
+    why:'国家级平台的奖励额度，200 万落成红字。' },
+  { anim:'数据落定', mark:'money', sub:'30万元', target:'给予30万元一次性购房补贴', tag:'人才补贴',
+    why:'安家费这种一次性给付，30 万落成红字，钱落袋。' },
+
+  /* ---- 第 5 页：（八）上市 /（九）服务 / 四、保障措施 /（二）机制 ---- */
+  { anim:'擦除', mark:'head', target:'（八）给予企业上市奖励', tag:'条款',
+    why:'条款统一写出，上市奖励这条从左往右亮出来。' },
+  { anim:'擦除', mark:'head', target:'（九）强化政策服务', tag:'条款',
+    why:'条款统一写出，服务这条从左往右亮出来。' },
+  { anim:'沉墨落定', mark:'strong', target:'“一企一策”', tag:'服务方式',
+    why:'给重点企业的特殊通道，落成持久加粗。' },
+  { anim:'沉墨落定', mark:'head', target:'四、保障措施', tag:'章节',
+    why:'从"给什么"转到"怎么管"，章节统一沉墨落定。' },
+  { anim:'左移入', target:'市人才办、发改、科技、工信、财政、地方金融管理、税务、人行、银监', tag:'联席部门',
+    why:'九个部门是一张名单，整段从左侧推进来，像挨个点名。' },
+  { anim:'沉墨落定', target:'（二）建立企业申报、县（市）区审核推荐', tag:'遴选机制',
+    why:'申报 → 推荐 → 评审 → 确认是一条流水线，四步依次沉稳落定，一次看清。' },
+  { anim:'暖光落定', target:'弄虚作假，一经发现将', tag:'违规',
+    why:'全篇唯一一处负面表述，一圈暖红轻裹再散去，像被盯住。' },
+  { anim:'暖光落定', target:'撤销其培育认定，责令退回奖励与补助所得', tag:'追责',
+    why:'处理后果，同样暖光落定一拍，分量落在字上。' },
+
+  /* ---- 第 6 页：施行日期 ---- */
+  { anim:'暖光落定', mark:'date', target:'自2020年8月16日起实施', tag:'生效日期',
+    why:'生效日期是全文最后的关键信息，暖光轻裹后落成楷体棕字，期限类同一个样式。' },
+  { anim:'下移入', target:'南通市人民政府办公室2020年7月22日印发', tag:'印发机关',
+    why:'最后一行印发行从上方落下，把整份文件"压"在纸面上，收尾。' },
+
+  /* ---- 补密：只给少数真正改变文件性质的句子留重手法。
+         普通段落不做逐字/光扫/翻牌 —— 它随翻页按左→右、上→下统一轻入场 ---- */
+  { anim:'逐字浮现', mark:'strong', target:'首次入选企业培育', tag:'首次入库',
+    why:'培育库的第一道门槛是"首次"，全篇只在这一处逐字写出来。' },
+  { anim:'更改字颜色', mark:'cond', target:'保持原营业收入增长率的', tag:'续期条件',
+    why:'第二三年想继续拿钱，增长率不能掉 —— 这一条条件句落成金墨。' },
+  { anim:'数据落定', mark:'money', sub:'2000万元', target:'不低于2000万元', tag:'资金池',
+    why:'风险补偿专户的底数，2000 万落成红字。' },
+  { anim:'数据落定', mark:'pct', sub:'30%', target:'最高可将科创基金收益的30%', tag:'让利上限',
+    why:'政府把基金收益的 30% 让给企业，这是真金白银的比例。' },
+  { anim:'数据落定', mark:'money', sub:'300万元', target:'奖励300万元', tag:'科创板奖励',
+    why:'科创板单列且是最高一档，300 万是全篇最大的一个数。' },
+  { anim:'暖光落定', mark:'strong', target:'记入企业信用信息', tag:'信用惩戒',
+    why:'追责的落点不止退钱，还有信用记录 —— 暖光一拍作为句点。' },
+];
+
+/* 同一句可能在文头出现两次、附件页首再出现一次，用 nth 指定第几次（正标题是第 3 次） */
+function nthIndexOf(s, sub, n){
+  let i = -1, c = 0;
+  while ((i = s.indexOf(sub, i + 1)) >= 0) { c++; if (c === (n || 1)) return i; }
+  return -1;
+}
+function buildEvents(){
+  const full = chars.map(c => c.f.textContent).join('');
+  events = [];
+  EVENT_DEFS.forEach(def => {
+    let a = -1, b = -1;
+    if (def.kind === 'sign') {
+      const k = paras.findIndex(p => p.k === 'sign');
+      if (k < 0 || !paraChars[k].length) return;
+      a = paraChars[k][0];
+      b = paraChars[k][paraChars[k].length - 1] + 1;
+      const nk = k + 1;
+      if (paras[nk] && paras[nk].k === 'date' && paras[nk].page === paras[k].page && paraChars[nk].length) {
+        b = paraChars[nk][paraChars[nk].length - 1] + 1;
+      }
+    } else {
+      const at = nthIndexOf(full, def.target, def.nth);
+      if (at < 0) { console.warn('[动画未命中]', def.anim, def.target); return; }
+      a = at; b = at + def.target.length;
+    }
+    if (!ANIM[def.anim]) { console.warn('[动画未登记]', def.anim); return; }
+    /* marks：数据落定真正要标记的字符区间。sub 在 target 内定位，
+       整句里只有数字被落色，中文语境保持墨色。 */
+    let marks = null;
+    if (def.mark) {
+      const subs = Array.isArray(def.sub) ? def.sub : def.sub ? [def.sub] : null;
+      if (subs) {
+        marks = [];
+        subs.forEach(s => {
+          const off = def.target.indexOf(s);
+          if (off >= 0) marks.push([a + off, a + off + s.length]);
+          else console.warn('[mark子串未命中]', def.target, s);
+        });
+        marks.sort((x, y) => x[0] - y[0]);
+      } else {
+        marks = [[a, b]];
+      }
+    }
+    events.push({ ...def, at: a, end: b, marks, fired: false });
+  });
+  /* 普通段落不单独成幕：它随翻页按"左→右、上→下"统一轻入场（见 revealPage）。
+     逐字浮现/翻牌/光扫这类重手法只留给 EVENT_DEFS 里少数真正的关键锚点 ——
+     每段都各演一遍，全文会被拖成三分钟，重点也被摊平。 */
+  events.sort((x, y) => x.at - y.at);
+  events.forEach((e, i) => {
+    e.no = i + 1;
+    e.text = chars.slice(e.at, e.end).map(c => c.f.textContent).join('');
+  });
+}
+
+/* ---------- 触发 ---------- */
+const TONE_RED = /^(闪烁|闪烁一次|加粗闪烁|弹跳|菱形|劈裂|暖光落定)$/;
+const TONE_TEAL = /^(左飞入|右飞入|上飞入|下飞入|擦除|百叶窗|棋盘|逐字浮现|逐字弹入)$/;
+const STRONG = /^(暖光落定|缩放|放大\/缩小|更改字号|加粗展示|加粗闪烁|闪烁|闪烁一次|弹跳|菱形|劈裂|棋盘|百叶窗|擦除|旋转|X轴旋转|Y轴旋转|Z轴旋转|更改字颜色|更改字体|添加下划线|忽明忽暗|波浪扫过)$/;
+const ENTER = /^(上移入|下移入|左移入|右移入|缓慢进入|上飞入|下飞入|左飞入|右飞入|出现|上升|下降|逐字浮现|逐字弹入)$/;
+function toneOf(anim, kind){
+  if (kind === 'sign') return 'red';
+  if (TONE_RED.test(anim)) return 'red';
+  if (TONE_TEAL.test(anim)) return 'teal';
+  return '';
+}
+function applyEvent(ev){
+  setNow(ev);
+  if (ev.anim === '缩放' && ev.kind === 'sign') { fxSeal(ev); return; }
+  const def = ANIM[ev.anim];
+  if (!def) return;
+  const segs = segsOf(ev.at, ev.end);
+  const tone = toneOf(ev.anim, ev.kind);
+  /* 数据落定：只做排版标记本身，不叠任何光效 —— 数字自己就是强调 */
+  if (ev.anim === '数据落定') {
+    const ranges = (ev.marks && ev.marks.length) ? ev.marks : [[ev.at, ev.end]];
+    ranges.forEach(rg => dataMark(rg[0], rg[1], ev.mark || 'money', ev.no - 1));
+    return;
+  }
+  /* 聚光只给红色警报幕（违规/追责/生效日期这类），别的幕不再人手一团黄光 */
+  if (tone === 'red') showHitGlow(segs, tone);
+  /* 动画结束定格：cancel 前把元素定格在"出场完成"态，防止掉回 pre 隐藏态闪一下 */
+  if (ev.mark === 'uline') {
+    /* 划了就不收：持久下划线（不画 def.run 里那条会淡掉的） */
+    underline(ev.at, ev.end, { persist: true, evIdx: ev.no - 1 });
+  } else {
+    def.run(segs, ev.at, ev.end);
+    /* 动画出场之后，落定成持久标记（标题钉住/关键词描边/段首轻描/条件句金墨） */
+    if (ev.mark) applyMark(ev.at, ev.end, ev.mark, ev.no - 1);
+  }
+  /* 推算本幕动画播完的时刻，到点摘掉预备态（目标句就此稳在台上） */
+  const n = def.scope === 'char' ? (ev.end - ev.at + 1) : segs.length;
+  const dMax = def.dur + def.stag * Math.max(0, n - 1);
+  preTimers.push(setTimeout(() => {
+    segs.forEach(s => s.classList.remove('pre', 'dim'));
+  }, dMax + 110));
+  /* 不再叠光扫 / 金屑：纸感语言里"落定"本身即是强调（加粗 / 颜色 / 暖光），
+     再叠网页式光效会显得廉价，也破坏整片的纸张质感。 */
+}
+/* ---------- 幕：定位与推进 ---------- */
+function findIdx(t){
+  let i = 0;
+  for (let k = 0; k < events.length; k++) {
+    if (events[k]._start <= t) i = k; else break;
+  }
+  return i;
+}
+function highlightRow(i){
+  [...evListEl.children].forEach((el, k) => el.classList.toggle('on', k === i));
+  [...ticksEl.children].forEach((el, k) => el.classList.toggle('on', k <= i));
+}
+/* 出场型动画：目标句先藏起来，动画本身就是它的出场 */
+const REVEAL = /^(上移入|下移入|左移入|右移入|上飞入|下飞入|左飞入|右飞入|出现|缓慢进入|上升|下降|百叶窗|棋盘|菱形|擦除|劈裂|聚拢|逐字浮现|逐字弹入)$/;
+/* 演一幕：跨页先翻书 → 聚焦该段（正在演的段落立即出生）→ 目标句预备态 → 上动画 → 场记色 */
+let preTimers = [];
+function showScene(ev){
+  resetFx();
+  clearAct();
+  syncSeen(ev.at);                         // 本幕之前的段落都已读过，恢复全亮
+  stageEl.classList.add('performing');
+
+  const hit = segsOf(ev.at, ev.end);
+  const para = chars[ev.at] ? chars[ev.at].para : -1;
+  const pSegs = para >= 0 ? segsOfPara(para) : [];
+  const act = pSegs.length ? pSegs : hit;
+
+  /* 跨页先翻书：新页段落全部未出生，翻到一半开始按阅读节奏冒出 */
+  const pageNow = chars[ev.at] ? chars[ev.at].page : -1;
+  if (pageNow >= 0 && curPage !== pageNow && pageEls[pageNow]) {
+    beginFlip(curPage, pageNow);
+  }
+
+  /* 逐行瀑布：一行一行亮起来，不是整段一起淡入。
+     正在演的段落不等reveal节奏，立即摘掉未出生 */
+  act.forEach((s, i) => {
+    s.style.transitionDelay = Math.min(420, i * 34) + 'ms';
+    s.classList.remove('unborn');
+    s.classList.add('is-act');
+  });
+  /* 目标句预备态：出场型先藏（动画即出场），强调型压暗（演出把它托亮）。
+     盖章幕是全局特效；数据幕只在字符级藏数字，段落本身照常入场。 */
+  if (ev.kind !== 'sign' && ev.anim !== '数据落定') {
+    hit.forEach(s => {
+      s.style.transitionDelay = '0ms';
+      s.classList.add('pre');
+      if (!REVEAL.test(ev.anim)) s.classList.add('dim');
+    });
+  }
+
+  showParaGlow(act);
+  scrollToSegs(hit);
+  applyEvent(ev);
+  setMood(ev);
+  /* 章节幕给整页一个极轻的推镜，翻章的"分量"就从这里来 */
+  if (ev.tag === '章节' && pageEls[pageNow]) {
+    pageEls[pageNow].animate([
+      { transform: 'scale(1)' },
+      { transform: 'scale(1.028)', offset: .42 },
+      { transform: 'scale(1)' },
+    ], { duration: 1500, easing: 'cubic-bezier(.3,.1,.3,1)' });
+  }
+  setNow(ev);
+  highlightRow(ev.no - 1);
+}
+
+/* ---------- 进度 ---------- */
+function updateBar(){
+  const p = total ? state.t / total : 0;
+  barFill.style.width = (Math.min(1, p) * 100).toFixed(2) + '%';
+  $('#clock').textContent = fmt(state.t) + ' / ' + fmt(total);
+}
+function fmt(ms){
+  const s = Math.round(ms / 1000);
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+/* ---------- 播放控制 ---------- */
+function setPlayIcon(on){
+  const b = $('#btnPlay');
+  b.textContent = on ? '❙❙' : '▶';
+  b.classList.toggle('attn', !on);
+}
+function stopPlay(silent){
+  state.runId++;
+  state.playing = false;
+  setPlayIcon(false);
+  if (!silent) { hideHitGlow(); }
+}
+function waitScene(ev, runId){
+  return new Promise(res => {
+    const t0 = performance.now();
+    const len = (ev.dur + ev.hold) / state.speed;
+    const step = () => {
+      if (runId !== state.runId) return res(false);
+      const e = performance.now() - t0;
+      state.t = ev._start + Math.min(e, len) * state.speed;
+      updateBar();
+      if (e >= len) return res(true);
+      requestAnimationFrame(step);
+    };
+    step();
+  });
+}
+async function playFrom(startIdx){
+  if (!events.length) return;
+  const keep = state.playing;
+  if (keep) { state.runId++; }
+  const runId = ++state.runId;
+  clearMarksFrom(Math.max(0, startIdx || 0));   // 回跳的标记摘掉，之前读过的留着
+  state.playing = true;
+  setPlayIcon(true);
+  state.idx = Math.max(0, Math.min(events.length - 1, startIdx || 0));
+
+  for (let i = state.idx; i < events.length; i++) {
+    if (runId !== state.runId || !state.playing) return;
+    state.idx = i;
+    const ev = events[i];
+    state.t = ev._start;
+    updateBar();
+    showScene(ev);
+    const ok = await waitScene(ev, runId);
+    if (!ok || runId !== state.runId) return;
+  }
+  finishPlay();
+}
+function finishPlay(){
+  state.playing = false;
+  state.runId++;
+  setPlayIcon(false);
+  state.t = total;
+  updateBar();
+  setTimeout(() => {
+    if (state.playing) return;
+    clearAct();
+    resetFx();
+    setNow(null);
+  }, 1400);
+}
+function play(){
+  if (state.idx < 0 || state.t >= total - 5) { state.idx = 0; state.t = 0; }
+  playFrom(state.idx);
+}
+function pause(){
+  if (!state.playing) return;
+  stopPlay(false);
+  clearAct();
+  resetFx();
+}
+function resetFx(){
+  preTimers.forEach(clearTimeout);
+  preTimers = [];
+  /* 翻页翻到一半被打断：叶子立刻摘掉，别挡着下一幕 */
+  if (flipWrap) { flipWrap.remove(); flipWrap = null; }
+  live.forEach(a => { try { a.cancel(); } catch (e) {} });
+  /* 数字/字体这类直接改字形的，被跳转打断会停在中间态 */
+  chars.forEach((c, i) => {
+    if (c.f.dataset.o != null && c.f.textContent !== c.f.dataset.o) c.f.textContent = c.f.dataset.o;
+    c.seg.classList.remove('pre', 'dim');
+    c.seg.style.maskImage = ''; c.seg.style.webkitMaskImage = '';
+    c.seg.style.maskSize = ''; c.seg.style.webkitMaskSize = '';
+    c.seg.style.transform = ''; c.seg.style.transformOrigin = '';
+    c.seg.style.letterSpacing = '';
+    const f = c.f;
+    ['color','transform','fontStyle','fontFamily','fontWeight','fontSize','webkitTextStroke',
+     'textShadow','filter','letterSpacing','textDecoration','opacity','clipPath'].forEach(k => f.style[k] = '');
+    /* 数据标记是"读过的批注"，resetFx 不摘 —— 原样落回去 */
+    const m = markStyles.get(i);
+    if (m) Object.assign(f.style, m);
+  });
+  live = [];
+  held.forEach(el => el.remove());
+  held.clear();
+  if (sealEl) {
+    sealEl.getAnimations().forEach(a => { try { a.cancel(); } catch (e) {} });
+    /* 章印像数据标记一样留在纸上：盖章幕之后的都保留，回跳到它之前才摘 */
+    const keepSeal = sealStampIdx >= 0 && state.idx >= sealStampIdx;
+    sealEl.style.opacity = keepSeal ? '.9' : '0';
+    if (!keepSeal && state.idx < sealStampIdx) sealStampIdx = -1;   // 回跳到盖章前，重播时重新盖
+  }
+  if (sealRipple && sealRipple.parentNode) sealRipple.remove();
+}
+function seek(t){
+  const i = findIdx(Math.max(0, Math.min(total, t)));
+  const wasPlaying = state.playing;
+  stopPlay(true);
+  state.idx = i;
+  state.t = events[i] ? events[i]._start : 0;
+  if (!wasPlaying) clearMarksFrom(i);   // 播放态由 playFrom 自己清
+  if (events[i]) showScene(events[i]);
+  updateBar();
+  if (wasPlaying) playFrom(i);
+}
+
+/* ---------- 右栏 ---------- */
+function setNow(ev){
+  $('#nowSkill').textContent = ev ? `${ev.no}. ${ev.anim}` + (ev.tag ? ' · ' + ev.tag : '') : '（未开始）';
+  $('#nowText').textContent = ev ? ev.text : '';
+  $('#nowWhy').textContent = ev ? ev.why : '';
+}
+function renderEventList(){
+  evListEl.innerHTML = '';
+  ticksEl.innerHTML = '';
+  $('#evCount').textContent = events.length + ' 幕 / ' + new Set(events.map(e => e.anim)).size + ' 种动画';
+  events.forEach((ev, i) => {
+    const row = document.createElement('div');
+    row.className = 'ev';
+    row.innerHTML = `<span class="n">${ev.no}</span><div class="m">
+      <div class="t">${esc(ev.text)}</div>
+      <div class="meta"><b>${esc(ev.anim)}</b>${ev.tag ? ' · ' + esc(ev.tag) : ''}</div>
+    </div>`;
+    row.onclick = () => seek(ev._start);
+    evListEl.appendChild(row);
+
+    const tick = document.createElement('i');
+    tick.style.left = ((ev._start / total) * 100).toFixed(3) + '%';
+    ticksEl.appendChild(tick);
+  });
+}
+
+/* ---------- UI ---------- */
+function bindUI(){
+  $('#btnPlay').onclick = () => state.playing ? pause() : play();
+  $('#btnRestart').onclick = () => { state.idx = 0; state.t = 0; playFrom(0); };
+  $('#btnSeal').onclick = () => {
+    const i = events.findIndex(e => e.kind === 'sign');
+    if (i >= 0) playFrom(i);
+  };
+  $$('#speedBox button').forEach(b => {
+    b.onclick = () => {
+      $$('#speedBox button').forEach(x => x.classList.toggle('on', x === b));
+      state.speed = parseFloat(b.dataset.speed) || 1;
+    };
+  });
+  barEl.onclick = e => {
+    const r = barEl.getBoundingClientRect();
+    seek(((e.clientX - r.left) / r.width) * total);
+  };
+  stageEl.addEventListener('wheel', () => { if (state.playing) pause(); }, { passive: true });
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); state.playing ? pause() : play(); }
+    if (e.code === 'ArrowRight') { e.preventDefault(); playFrom(Math.min(events.length - 1, (state.idx < 0 ? 0 : state.idx) + 1)); }
+    if (e.code === 'ArrowLeft') { e.preventDefault(); playFrom(Math.max(0, (state.idx < 0 ? 0 : state.idx) - 1)); }
+  });
+}
+
+/* ---------- 启动 ---------- */
+(async function boot(){
+  injectFonts();
+  doc = await (await fetch('doc.json')).json();
+  renderDoc();
+  paras = buildParagraphs();
+  buildStream();
+  buildEvents();
+  buildSceneTimeline();
+  renderEventList();
+  bindUI();
+  setPlayIcon(false);
+
+  const secs = Math.round(total / 1000);
+  $('#docName').textContent =
+    `${doc.name} · ${doc.pages.length} 页 / ${chars.length} 字 · ${events.length} 幕 · 1× 约 ${Math.floor(secs / 60)} 分 ${secs % 60} 秒`;
+
+  const q = new URLSearchParams(location.search);
+  if (q.get('speed')) {
+    state.speed = parseFloat(q.get('speed'));
+    $$('#speedBox button').forEach(x => x.classList.toggle('on', +x.dataset.speed === state.speed));
+  }
+  if (q.get('seek')) seek(parseFloat(q.get('seek')) * 1000);
+  if (q.get('play') === '1') { state.idx = 0; state.t = 0; playFrom(0); }
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => { fitZoom(); });
+  }
+  window.__ready = true;
+})();
+</script>
+</body>
+</html>

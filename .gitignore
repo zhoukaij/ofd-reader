@@ -1,0 +1,48 @@
+# ===== 密钥 =====
+.env
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ===== Node / 前端 =====
+web/node_modules/
+web/dist/
+web/.vite/
+web/node_modules/.cache/
+
+# ===== 运行时产物（每次跑任务都会变，不入库）=====
+var/
+pipelines/performance.json
+
+# ===== 参考素材（体积大，留在磁盘不入库）=====
+_ref/
+_rd/
+_pv/
+
+# ===== 浏览器/CDP 探针临时目录（Chrome user-data-dir）=====
+_chrome-*/
+_chrome-design*/
+_chrome-final*/
+_chrome-mark*/
+_chrome-pace*/
+_chrome-preview*/
+_chrome-readfix*/
+_chrome-title*/
+_tmp-chrome*/
+.tmp-chrome-*/
+
+# ===== 根目录 AI 调试残留（探针脚本 / 输出日志 / 截图，均为一次性产物）=====
+# 真正的启动脚本在 scripts/ 下
+/_*
+
+# ===== 编辑器 / 系统 =====
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.log

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OFD 阅读器 · 公文沉浸式阅读</title>
+    <meta name="description" content="把公文编排成一场演出：文种识别 → 要素抽取 → 技能匹配 → 逐步编排 → 连续对话修订。" />
+    <!-- 主题在样式之前定：晚一步就会先闪一帧亮色。逻辑与 src/lib/theme.ts 一致 -->
+    <script>
+      try {
+        if (localStorage.getItem('xiyue.theme') === 'dark') document.documentElement.dataset.theme = 'dark'
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

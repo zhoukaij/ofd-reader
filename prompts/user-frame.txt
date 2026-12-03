@@ -1,0 +1,9 @@
+阅读角色：{role}
+
+【技能目录】
+{catalog}
+
+【文档段落】
+{digest}
+
+{extra}

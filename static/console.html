@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OFD 阅读器 · 编排工作台</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#08090C;--panel:rgba(255,255,255,.038);--panel2:rgba(255,255,255,.06);
+  --line:rgba(255,255,255,.085);--line2:rgba(255,255,255,.14);
+  --txt:#E9E7E2;--sub:#A7AAB4;--muted:#71757F;--dim:#5E626B;
+  --gold:#E5B45C;--gold-soft:rgba(229,180,92,.14);
+  --red:#D9443C;--teal:#5FD0C0;--green:#67C98A;--blue:#7FA8E8;
+  --ui:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--ui);font-size:13px;overflow:hidden;
+  background-image:radial-gradient(900px 620px at 10% -8%,rgba(229,180,92,.09),transparent 60%),
+  radial-gradient(800px 600px at 100% 108%,rgba(95,208,192,.05),transparent 55%)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.13);border-radius:8px}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.22)}
+::-webkit-scrollbar-track{background:transparent}
+
+.wrap{display:grid;grid-template-rows:56px auto minmax(0,1fr);height:100vh}
+.top{display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.01));z-index:10}
+.logo{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-weight:700;font-size:14px;
+  color:#1a1408;background:linear-gradient(150deg,#F0C878,#D5A044);box-shadow:0 4px 16px rgba(229,180,92,.28)}
+.brand b{font-size:13.5px;letter-spacing:.12em;font-weight:600;display:block}
+.brand i{font-style:normal;font-size:10px;color:var(--muted);display:block;margin-top:1px}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.status{font-size:10.5px;color:var(--muted);font-family:var(--mono);display:flex;align-items:center;gap:6px;margin-right:4px}
+.status .dot{width:6px;height:6px;border-radius:50%;background:#555960}
+.status.ok .dot{background:var(--teal);box-shadow:0 0 8px var(--teal)}
+.status.bad .dot{background:var(--red);box-shadow:0 0 8px var(--red)}
+.btn{height:29px;padding:0 11px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.03);
+  color:var(--sub);font-size:11.5px;font-family:var(--ui);cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:.16s;text-decoration:none}
+.btn:hover{color:var(--txt);border-color:var(--line2);background:rgba(255,255,255,.06)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn.primary{color:#1a1408;background:linear-gradient(150deg,#F0C878,#D5A044);border-color:transparent;font-weight:600}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.teal{color:var(--teal);border-color:rgba(95,208,192,.3)}
+.btn.warn{color:var(--red);border-color:rgba(217,68,60,.3)}
+.btn.sm{height:25px;padding:0 8px;font-size:10.5px}
+
+.docs{border-bottom:1px solid var(--line);background:rgba(0,0,0,.18);padding:9px 16px;display:flex;gap:10px;align-items:flex-start}
+.docs textarea{flex:1;height:62px;resize:none;border:1px solid var(--line2);border-radius:9px;background:rgba(0,0,0,.3);
+  color:#DDE5E0;font-family:var(--mono);font-size:11.5px;line-height:1.7;padding:8px 11px;outline:none}
+.docs textarea:focus{border-color:rgba(229,180,92,.45)}
+.docs .col{display:flex;flex-direction:column;gap:6px;flex:0 0 168px}
+.docs select{height:27px;border-radius:7px;border:1px solid var(--line);background:#12141A;color:var(--sub);
+  font-size:11px;padding:0 6px;outline:none;font-family:var(--ui);max-width:168px}
+
+.body{display:grid;grid-template-columns:250px minmax(0,1fr) 374px;min-height:0}
+
+/* ---- 左：步骤 ---- */
+.side{border-right:1px solid var(--line);background:rgba(0,0,0,.16);display:flex;flex-direction:column;min-height:0}
+.side-head{padding:12px 12px 8px;display:flex;align-items:center;gap:6px}
+.side-head h2{margin:0;font-size:10px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase;font-weight:600;flex:1}
+.steps{overflow-y:auto;padding:2px 8px 12px;flex:1}
+.step{width:100%;text-align:left;border:1px solid transparent;background:transparent;color:var(--sub);
+  border-radius:9px;padding:9px 10px;cursor:pointer;display:block;margin-bottom:4px;transition:.15s;position:relative}
+.step:hover{background:rgba(255,255,255,.045);color:var(--txt)}
+.step.on{background:rgba(229,180,92,.08);border-color:rgba(229,180,92,.26)}
+.step .l1{display:flex;align-items:center;gap:7px}
+.step .idx{font-family:var(--mono);font-size:9.5px;color:var(--dim);width:14px;flex:0 0 14px}
+.step .nm{font-size:12px;font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.step .kind{font-size:8.5px;font-family:var(--mono);padding:1px 4px;border-radius:3px;color:var(--dim);
+  border:1px solid var(--line);flex:0 0 auto}
+.step .kind.llm{color:var(--blue);border-color:rgba(127,168,232,.3);background:rgba(127,168,232,.08)}
+.step .kind.code{color:var(--teal);border-color:rgba(95,208,192,.28);background:rgba(95,208,192,.07)}
+.step .l2{display:flex;align-items:center;gap:8px;margin-top:5px;font-size:9px;color:#5E626B;font-family:var(--mono)}
+.dot{width:6px;height:6px;border-radius:50%;background:#3C4048;flex:0 0 auto}
+.dot.done{background:var(--teal);box-shadow:0 0 7px rgba(95,208,192,.7)}
+.dot.edited{background:var(--gold);box-shadow:0 0 7px rgba(229,180,92,.7)}
+.dot.error{background:var(--red);box-shadow:0 0 7px rgba(217,68,60,.7)}
+.dot.running{background:var(--blue);animation:pulse 1s infinite}
+.dot.idle{background:#3C4048}
+@keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
+.side-foot{padding:8px 12px 10px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:5px;flex:0 0 auto}
+.side-foot .hint{font-size:9px;color:#585C65;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---- 中：产物 ---- */
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.flow{display:flex;align-items:center;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line);overflow-x:auto;flex:0 0 auto}
+.chip{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;
+  font-size:11px;color:var(--sub);cursor:pointer;white-space:nowrap;transition:.15s;background:rgba(255,255,255,.02);flex:0 0 auto}
+.chip:hover{border-color:var(--line2);color:var(--txt)}
+.chip.on{border-color:rgba(229,180,92,.45);color:var(--gold);background:var(--gold-soft)}
+.chip.done{border-color:rgba(95,208,192,.3)}
+.chip.error{border-color:rgba(217,68,60,.4)}
+.arrow{color:#3A3E46;font-size:11px;flex:0 0 auto}
+
+.panel{flex:1;display:flex;flex-direction:column;min-height:0;padding:12px 16px 0}
+.phead{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px}
+.phead h1{margin:0;font-size:15px;font-weight:600}
+.phead p{margin:4px 0 0;font-size:10.5px;color:var(--muted);line-height:1.6;max-width:660px}
+.pmeta{margin-left:auto;text-align:right;font-size:9.5px;color:var(--dim);font-family:var(--mono);line-height:1.7;flex:0 0 auto}
+.pmeta b{color:var(--gold);font-weight:500}
+.errbox{border:1px solid rgba(217,68,60,.35);background:rgba(217,68,60,.08);color:#FFB4AE;border-radius:8px;
+  padding:8px 11px;font-size:11px;margin-bottom:9px;line-height:1.6;display:none}
+.errbox.on{display:block}
+
+.tabs{display:flex;gap:2px;margin-bottom:8px}
+.tab{border:1px solid transparent;background:transparent;color:var(--dim);font-size:11px;padding:4px 10px;border-radius:6px;cursor:pointer;font-family:var(--ui)}
+.tab:hover{color:var(--sub)}
+.tab.on{color:var(--txt);background:rgba(255,255,255,.06);border-color:var(--line)}
+.artwrap{flex:1;min-height:0;display:flex;flex-direction:column}
+.art{flex:1;min-height:120px;width:100%;resize:none;border:1px solid var(--line2);border-radius:10px;
+  background:rgba(0,0,0,.3);color:#DDE5E0;font-family:var(--mono);font-size:11.5px;line-height:1.7;padding:12px 14px;outline:none;tab-size:2}
+.art:focus{border-color:rgba(229,180,92,.45);box-shadow:0 0 0 3px rgba(229,180,92,.06)}
+.art[readonly]{color:#B9BFC8}
+.acts{display:flex;align-items:center;gap:7px;padding:10px 0 12px;flex-wrap:wrap}
+.acts .spacer{flex:1}
+.note{font-size:10px;color:#5E626B;font-family:var(--mono)}
+
+.grid{flex:1;overflow:auto;border:1px solid var(--line);border-radius:10px;background:rgba(0,0,0,.22);display:none}
+.grid.on{display:block}
+table{width:100%;border-collapse:collapse;font-size:11px}
+th{text-align:left;font-weight:500;color:var(--muted);background:rgba(255,255,255,.03);padding:7px 9px;position:sticky;top:0;
+  border-bottom:1px solid var(--line);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+td{padding:7px 9px;border-bottom:1px solid rgba(255,255,255,.05);color:var(--sub);vertical-align:top;line-height:1.55}
+td.sk{color:var(--gold);font-family:var(--mono)}
+td.tg{color:var(--txt)}
+td.ix{color:var(--dim);font-family:var(--mono);width:26px}
+.pill{display:inline-block;font-size:9px;font-family:var(--mono);padding:1px 5px;border-radius:4px;border:1px solid var(--line);color:var(--dim)}
+.pill.must{color:var(--red);border-color:rgba(217,68,60,.3);background:rgba(217,68,60,.07)}
+
+/* ---- 右：这一步的定义与调用 ---- */
+.rail{border-left:1px solid var(--line);background:rgba(0,0,0,.16);display:flex;flex-direction:column;min-height:0}
+.rail-head{padding:12px 13px 8px;display:flex;align-items:center;gap:6px}
+.rail-head h2{margin:0;font-size:10px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase;font-weight:600;flex:1}
+.segbtns{display:flex;gap:4px;padding:0 13px 9px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.segbtns button{flex:1;height:26px;border-radius:7px;border:1px solid var(--line);background:transparent;
+  color:var(--muted);font-size:10.5px;cursor:pointer;font-family:var(--ui);transition:.15s}
+.segbtns button:hover{color:var(--txt)}
+.segbtns button.on{color:var(--gold);border-color:rgba(229,180,92,.4);background:var(--gold-soft)}
+.rail-body{overflow-y:auto;padding:0 13px 14px;flex:1}
+.rail-body.hide{display:none}
+
+/* 修订面板 */
+.rev-top{display:flex;align-items:center;gap:6px;margin:10px 0 9px}
+.rev-top .cnt{font-size:9.5px;color:var(--muted);font-family:var(--mono);flex:1}
+.rev-unit{border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.025);padding:8px 9px;margin-bottom:7px}
+.rev-unit.pick{border-color:rgba(229,180,92,.5);background:rgba(229,180,92,.08)}
+.rev-unit .u1{display:flex;align-items:center;gap:6px}
+.rev-unit .u1 b{font-size:11px;color:var(--txt);font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rev-unit .sk{font:9.5px var(--mono);color:var(--gold)}
+.rev-unit .u2{font-size:9.5px;color:var(--muted);line-height:1.6;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rev-unit .u3{display:flex;gap:5px;margin-top:6px}
+.rev-unit .u3 button{font-size:9.5px;padding:3px 7px;height:auto;border-radius:5px}
+.rev-form{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.rev-form label{display:block;font-size:9.5px;color:#6A6E77;margin-bottom:4px}
+.rev-form textarea{width:100%;min-height:62px;resize:vertical;border:1px solid var(--line);border-radius:7px;background:rgba(0,0,0,.3);
+  color:var(--txt);font-size:11px;line-height:1.6;padding:7px 8px;outline:none;font-family:var(--ui)}
+.rev-form textarea:focus{border-color:rgba(229,180,92,.45)}
+.rev-form .row{display:flex;gap:6px;margin-top:7px}
+.rev-form .row .btn{flex:1;justify-content:center}
+.rev-form .scope{font:9.5px var(--mono);color:var(--gold);margin-top:6px;min-height:13px}
+.turn{border-left:2px solid var(--line2);padding:2px 0 10px 10px;margin:8px 0 0 3px;position:relative}
+.turn:before{content:"";position:absolute;left:-4px;top:5px;width:6px;height:6px;border-radius:50%;background:#3C4048}
+.turn.done:before{background:var(--teal)}
+.turn.error:before{background:var(--red)}
+.turn.revert:before{background:var(--gold)}
+.turn.reverted{opacity:.55}
+.turn .th{display:flex;align-items:center;gap:6px;font-size:9px;color:var(--muted);font-family:var(--mono)}
+.turn .th em{font-style:normal;color:var(--gold)}
+.turn .tm{font-size:11px;color:var(--txt);line-height:1.6;margin-top:4px}
+.turn .ts{font-size:10px;color:#9FA6B0;line-height:1.6;margin-top:3px}
+.turn .chg{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.turn .chg code{font:9px var(--mono);color:#FFB4AE;background:rgba(217,68,60,.08);border:1px solid rgba(217,68,60,.2);border-radius:4px;padding:1px 5px}
+.turn .rv{margin-top:5px}
+.field{margin-bottom:10px}
+.field label{display:block;font-size:9.5px;color:#6A6E77;margin-bottom:4px;letter-spacing:.05em}
+.field input[type=text],.field textarea{width:100%;border:1px solid var(--line);border-radius:7px;background:rgba(0,0,0,.3);
+  color:var(--txt);font-size:11px;padding:6px 8px;outline:none;font-family:var(--mono);line-height:1.65}
+.field textarea{resize:vertical;min-height:84px}
+.field textarea.prompt{min-height:196px;line-height:1.72}
+.field textarea.shape{min-height:74px}
+.field input:focus,.field textarea:focus{border-color:rgba(229,180,92,.45)}
+.field .row{display:flex;gap:6px}
+.field .row input{flex:1}
+.ctx{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}
+.ctx code{font-family:var(--mono);font-size:9.5px;padding:2px 6px;border-radius:4px;color:var(--teal);
+  background:rgba(95,208,192,.08);border:1px solid rgba(95,208,192,.2)}
+.kv{display:grid;grid-template-columns:64px minmax(0,1fr);gap:4px 8px;font-size:10.5px;color:var(--sub);margin-bottom:10px}
+.kv .k{color:#6A6E77}
+.kv .v{font-family:var(--mono);color:var(--txt);word-break:break-all}
+details{border:1px solid var(--line);border-radius:7px;background:rgba(0,0,0,.22);margin-bottom:8px}
+details summary{cursor:pointer;padding:7px 9px;font-size:10px;color:var(--muted);list-style:none}
+details summary::-webkit-details-marker{display:none}
+details pre{margin:0;padding:0 9px 9px;font-family:var(--mono);font-size:10px;line-height:1.65;color:#9FA6B0;
+  white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto}
+.sec-title{font-size:9.5px;letter-spacing:.14em;color:#5E626B;text-transform:uppercase;margin:12px 0 7px;display:flex;align-items:center;gap:6px}
+.sec-title:first-child{margin-top:0}
+.sec-title .ln{flex:1;height:1px;background:var(--line)}
+
+.toast{position:fixed;right:18px;bottom:18px;padding:10px 14px;border-radius:9px;font-size:12px;z-index:99;
+  background:#161A20;border:1px solid var(--line2);color:var(--txt);box-shadow:0 12px 34px rgba(0,0,0,.5);
+  opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;max-width:420px}
+.toast.on{opacity:1;transform:none}
+.toast.err{border-color:rgba(217,68,60,.45);color:#FFB4AE}
+.toast.ok{border-color:rgba(95,208,192,.4);color:#B9EFE4}
+.empty{padding:22px;text-align:center;color:#5A5E67;font-size:11.5px;line-height:1.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="logo">戏</div>
+    <div class="brand"><b>OFD 阅读器 · 编排工作台</b><i>每一步单独跑、单独存、可单独重跑 —— 判断交给模型，形状由服务端守</i></div>
+    <div class="top-right">
+      <div class="status" id="svc"><span class="dot"></span><span id="svcTxt">检测中…</span></div>
+      <a class="btn" href="/admin/prompts">提示词库</a>
+      <a class="btn" href="/" target="_blank">演示页</a>
+    </div>
+  </header>
+
+  <div class="docs">
+    <textarea id="docInput" placeholder="把公文正文粘在这里，一行一段。第一行当标题，末两行当落款与日期。"></textarea>
+    <div class="col">
+      <button class="btn primary" id="btnNew">新建任务并载入</button>
+      <button class="btn" id="btnSample">填入示例公文</button>
+      <select id="jobSel" title="最近的任务"></select>
+    </div>
+  </div>
+
+  <div class="body">
+    <aside class="side">
+      <div class="side-head"><h2>流程步骤</h2><span class="note" id="fp"></span></div>
+      <div class="steps" id="steps"></div>
+      <div class="side-foot">
+        <button class="btn teal" id="btnRunAll">运行全链（从第一个未完成开始）</button>
+        <button class="btn sm" id="btnAddStage">＋ 添加一步</button>
+        <div class="hint">定义存于 pipelines/performance.json</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="flow" id="flow"></div>
+      <div class="panel">
+        <div class="phead">
+          <div>
+            <h1 id="stName">还没有任务</h1>
+            <p id="stDesc">先在上面粘一份公文，点「新建任务并载入」，然后从第一步开始跑。</p>
+          </div>
+          <div class="pmeta" id="stMeta"></div>
+        </div>
+        <div class="errbox" id="errbox"></div>
+        <div class="tabs" id="tabs" style="display:none">
+          <button class="tab on" data-view="json">产物 JSON</button>
+          <button class="tab" data-view="table">幕表</button>
+        </div>
+        <div class="artwrap">
+          <textarea class="art" id="artBox" spellcheck="false" placeholder="这一步还没有产物。"></textarea>
+          <div class="grid" id="gridBox"></div>
+        </div>
+        <div class="acts">
+          <button class="btn primary" id="btnRun">运行这一步</button>
+          <button class="btn" id="btnRerun">强制重跑</button>
+          <button class="btn" id="btnSaveArt">保存产物</button>
+          <span class="spacer"></span>
+          <span class="note" id="artNote"></span>
+        </div>
+      </div>
+    </main>
+
+    <aside class="rail">
+      <div class="rail-head"><h2 id="railTitle">这一步怎么跑</h2><span class="note" id="railTag"></span></div>
+      <div class="segbtns" id="railSeg">
+        <button class="on" data-rv="def">步骤定义</button>
+        <button data-rv="rev">修订对话</button>
+      </div>
+      <div class="rail-body" id="railBody">
+        <div class="empty">选中左侧任一步骤，这里显示它的提示词与上一次调用的详情。</div>
+      </div>
+      <div class="rail-body hide" id="revBody">
+        <div class="empty">选中一个任务后，可在这里定向改某一幕、连续对话或撤销。</div>
+      </div>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const S = { def:null, job:null, sel:null, view:'json', busy:false,
+  rail:'def', units:[], conv:[], revScene:null, revBusy:false };
+
+const $ = (id) => document.getElementById(id);
+const api = async (path, opt) => {
+  const r = await fetch(path, Object.assign({headers:{'Content-Type':'application/json'}}, opt||{}));
+  let data = null;
+  try { data = await r.json(); } catch(e) {}
+  if (!r.ok) throw new Error((data && (data.detail || data.message)) || ('HTTP ' + r.status));
+  return data;
+};
+const toast = (msg, kind) => {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'toast on ' + (kind||'');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.className = 'toast'; }, 3200);
+};
+const esc = (s) => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ms = (n) => n >= 1000 ? (n/1000).toFixed(1)+'s' : (n||0)+'ms';
+
+const SAMPLE = [
+  '重庆市城市管理局关于开展燃气安全隐患排查整治的通知',
+  '各区县人民政府，市政府各部门：',
+  '为切实防范燃气安全事故，经市政府同意，决定自即日起至2026年12月31日，在全市开展燃气安全隐患排查整治。',
+  '一、排查范围。覆盖全市所有管道燃气经营企业、瓶装液化气供应站，以及餐饮场所、老旧小区、地下管廊等重点用气部位。',
+  '二、时限要求。各单位须于2026年12月31日前完成全部排查，每周五17:00前报送本周进度。',
+  '三、整治要求。排查发现重大隐患的一律暂停营业，整改验收合格后方可恢复；严禁瞒报、漏报、迟报。',
+  '四、责任分工。各区县人民政府负责本辖区排查整治，市城管局负责统筹调度，市应急局负责抽查复核。',
+  '对工作不力、隐患整改不到位的，严肃追责问责。',
+  '重庆市城市管理局',
+  '2026年11月28日'
+].join('\n');
+
+function parseDoc(raw) {
+  const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const out = [];
+  lines.forEach((t, i) => {
+    let k = 'body';
+    if (i === 0) k = 'title';
+    else if (i === 1 && /[：:]$/.test(t) && t.length <= 30) k = 'addr';
+    else if (/^\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日/.test(t)) k = 'date';
+    else if (i === lines.length - 2 && t.length <= 24) k = 'sign';
+    else if (/^[一二三四五六七八九十]+、/.test(t)) k = 'h2';
+    else if (/^（[一二三四五六七八九十]+）/.test(t)) k = 'item';
+    out.push({k, t});
+  });
+  return out;
+}
+
+/* ---------------- 渲染 ---------------- */
+
+function renderSvc(h) {
+  const el = $('svc');
+  const configured = h.llm && h.llm.configured;
+  el.className = 'status ' + (configured ? 'ok' : 'bad');
+  $('svcTxt').textContent = configured
+    ? ('模型 · ' + h.llm.provider + ' / ' + (h.llm.model || '默认') + (h.llm.mock ? ' · MOCK' : ''))
+    : ('模型未配置 · ' + (h.llm ? h.llm.provider : 'off'));
+}
+
+function stageStatus(sid) {
+  const s = (S.job && S.job.stages && S.job.stages[sid]) || {};
+  return s.status || 'idle';
+}
+
+function renderSteps() {
+  if (!S.def) return;
+  $('fp').textContent = S.def.fingerprint || '';
+  const box = $('steps');
+  box.innerHTML = S.def.stages.map((st, i) => {
+    const s = (S.job && S.job.stages && S.job.stages[st.id]) || {};
+    const status = s.status || 'idle';
+    const t = s.usage && s.usage.totalTokens ? s.usage.totalTokens : 0;
+    const usage = t >= 1000 ? (t/1000).toFixed(1) + 'k tok' : (t ? t + ' tok' : '');
+    return '<button class="step ' + (S.sel === st.id ? 'on' : '') + '" data-sid="' + st.id + '">'
+      + '<div class="l1"><span class="idx">' + String(i+1).padStart(2,'0') + '</span>'
+      + '<span class="nm">' + esc(st.name) + '</span>'
+      + '<span class="kind ' + st.kind + '">' + (st.kind === 'llm' ? 'AI' : '代码') + '</span></div>'
+      + '<div class="l2"><span class="dot ' + status + '"></span>'
+      + '<span>' + ({idle:'未跑',running:'运行中',done:'完成',edited:'已改',error:'失败'}[status] || status) + '</span>'
+      + (s.latencyMs ? '<span>' + ms(s.latencyMs) + '</span>' : '')
+      + (usage ? '<span>' + usage + '</span>' : '') + '</div></button>';
+  }).join('');
+  box.querySelectorAll('.step').forEach(b => b.onclick = () => selectStage(b.dataset.sid));
+}
+
+function renderFlow() {
+  if (!S.def) return;
+  const parts = [];
+  S.def.stages.forEach((st, i) => {
+    if (i) parts.push('<span class="arrow">→</span>');
+    const status = stageStatus(st.id);
+    parts.push('<div class="chip ' + (S.sel === st.id ? 'on' : '') + ' ' + (status === 'done' ? 'done' : status === 'error' ? 'error' : '')
+      + '" data-sid="' + st.id + '">' + esc(st.name) + '</div>');
+  });
+  $('flow').innerHTML = parts.join('');
+  $('flow').querySelectorAll('.chip').forEach(c => c.onclick = () => selectStage(c.dataset.sid));
+}
+
+function currentStage() {
+  if (!S.def || !S.sel) return null;
+  return S.def.stages.find(s => s.id === S.sel) || null;
+}
+
+function artifactOf(sid) {
+  if (!S.job || !S.job.artifacts) return null;
+  return S.job.artifacts[sid] || null;
+}
+
+function renderArtifact() {
+  const st = currentStage();
+  const art = st ? artifactOf(st.id) : null;
+  const box = $('artBox');
+  const isTable = S.view === 'table';
+  $('tabs').style.display = (st && art && Array.isArray(art.scenes)) ? 'flex' : 'none';
+  $('gridBox').classList.toggle('on', !!(isTable && art && Array.isArray(art.scenes)));
+  box.style.display = (isTable && art && Array.isArray(art.scenes)) ? 'none' : 'block';
+
+  if (isTable && art && Array.isArray(art.scenes)) {
+    renderTable(art);
+    return;
+  }
+  if (!art) {
+    box.value = '';
+    box.placeholder = st ? ('「' + st.name + '」还没有产物。' + (st.kind === 'llm' ? '点「运行这一步」让模型跑一次。' : '')) : '先新建任务。';
+    $('artNote').textContent = '';
+    return;
+  }
+  box.value = JSON.stringify(art, null, 2);
+  box.readOnly = false;
+  const s = (S.job.stages && S.job.stages[st.id]) || {};
+  $('artNote').textContent = s.status === 'edited' ? '人工改过 · ' + (s.editedAt||'') : (s.at ? '生成于 ' + s.at : '');
+}
+
+function renderTable(art) {
+  const rows = art.scenes.map((s, i) => {
+    const tg = s.target || '';
+    const u = (S.units || []).find(x => x.index === i);
+    const ref = u ? u.ref : String(i);
+    return '<tr><td class="ix">' + (i+1) + '</td>'
+      + '<td class="sk">' + esc(s.skill || s.effect || '') + '</td>'
+      + '<td>' + esc(s.tag || '') + '</td>'
+      + '<td class="tg">' + esc(tg.length > 34 ? tg.slice(0,34)+'…' : tg) + '</td>'
+      + '<td>' + esc((s.text || s.caption || '').slice(0, 46)) + '</td>'
+      + '<td>' + esc(s.dur || '') + '/' + esc(s.hold || '') + '</td>'
+      + '<td>' + esc((s.why || '').slice(0, 60)) + '</td>'
+      + '<td><button class="btn sm rev-row" data-ref="' + esc(ref) + '">重做</button></td></tr>';
+  }).join('');
+  $('gridBox').innerHTML = '<table><thead><tr><th>#</th><th>技能</th><th>标签</th><th>落点</th><th>字幕</th><th>时长/停留</th><th>理由</th><th>修订</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  $('gridBox').querySelectorAll('.rev-row').forEach(b => b.onclick = () => showRail('rev', b.dataset.ref));
+}
+
+function renderHead() {
+  const st = currentStage();
+  if (!st) {
+    $('stName').textContent = '还没有任务';
+    $('stDesc').textContent = '先在上面粘一份公文，点「新建任务并载入」，然后从第一步开始跑。';
+    $('stMeta').innerHTML = '';
+    return;
+  }
+  $('stName').textContent = st.name;
+  $('stDesc').textContent = st.desc || (st.kind === 'code' ? '代码步骤，不调用模型。' : '');
+  const s = (S.job && S.job.stages && S.job.stages[st.id]) || {};
+  const bits = [];
+  bits.push('类型 <b>' + (st.kind === 'llm' ? 'AI' : '代码') + '</b>');
+  if (s.status) bits.push('状态 <b>' + s.status + '</b>');
+  if (s.latencyMs) bits.push('耗时 <b>' + ms(s.latencyMs) + '</b>');
+  if (s.usage && s.usage.totalTokens) bits.push('token <b>' + s.usage.totalTokens + '</b>');
+  if (s.attempts && s.attempts > 1) bits.push('自纠 <b>' + s.attempts + ' 轮</b>');
+  $('stMeta').innerHTML = bits.join('<br>');
+}
+
+function renderRail() {
+  if (S.rail === 'rev') { renderRev(); return; }
+  $('railBody').classList.remove('hide');
+  $('revBody').classList.add('hide');
+  $('railTitle').textContent = '这一步怎么跑';
+  const st = currentStage();
+  const body = $('railBody');
+  $('railTag').textContent = st ? st.id : '';
+  if (!st) { body.innerHTML = '<div class="empty">选中左侧任一步骤，这里显示它的提示词与上一次调用的详情。</div>'; return; }
+
+  const s = (S.job && S.job.stages && S.job.stages[st.id]) || {};
+  const raw = (S.job && S.job.raw && S.job.raw[st.id]) || '';
+  let html = '';
+
+  html += '<div class="sec-title">调用方式<span class="ln"></span></div>';
+  if (st.kind === 'llm') {
+    html += '<div class="kv">'
+      + '<div class="k">类型</div><div class="v">单次调用 · system=提示词，user=上下文</div>'
+      + '<div class="k">上下文</div><div class="v">' + ((st.context||[]).join(' + ') || '—') + '</div>'
+      + '<div class="k">模型</div><div class="v">' + esc(s.model || st.model || '（继承全局）') + '</div>'
+      + '<div class="k">温度</div><div class="v">' + (st.temperature == null ? '（继承全局）' : st.temperature) + '</div>'
+      + '<div class="k">耗时</div><div class="v">' + (s.latencyMs ? ms(s.latencyMs) : '—') + '</div>'
+      + '<div class="k">用量</div><div class="v">' + (s.usage && s.usage.totalTokens ? (s.usage.promptTokens||0) + ' 输入 / ' + (s.usage.completionTokens||0) + ' 输出' : '—') + '</div>'
+      + '<div class="k">自纠</div><div class="v">' + (s.attempts ? s.attempts + ' 轮' : '—') + '</div>'
+      + '</div>';
+  } else {
+    html += '<div class="kv">'
+      + '<div class="k">类型</div><div class="v">服务端代码 · 不调用模型</div>'
+      + '<div class="k">耗时</div><div class="v">' + (s.latencyMs ? ms(s.latencyMs) : '—') + '</div>'
+      + '</div>'
+      + '<div class="empty" style="padding:8px 0 12px;text-align:left">这一步的结论完全由代码与原文决定，没有模型参与：'
+      + (st.id === 'ingest' ? '只整理段落、页码与文本对象。' : '校验技能与落点、按渲染能力裁剪、生成 XML。') + '</div>';
+  }
+
+  if (st.kind === 'llm') {
+    html += '<div class="sec-title">提示词<span class="ln"></span></div>';
+    html += '<div class="field"><textarea id="edPrompt" class="prompt" spellcheck="false">' + esc(st.prompt) + '</textarea></div>';
+    html += '<div class="field"><label>输出形状（会替换提示词里的 {output}）</label>'
+      + '<textarea id="edOutput" class="shape" spellcheck="false">' + esc(st.output) + '</textarea></div>';
+    html += '<div class="field"><label>必填字段，逗号分隔</label><input type="text" id="edRequired" value="' + esc((st.required||[]).join(',')) + '"></div>';
+    html += '<div class="field"><div class="row">'
+      + '<input type="text" id="edName" value="' + esc(st.name) + '" title="步骤名">'
+      + '<input type="text" id="edModel" value="' + esc(st.model||'') + '" placeholder="模型（留空继承）">'
+      + '</div></div>';
+    html += '<div class="acts" style="padding:0 0 10px"><button class="btn teal" id="btnSaveDef">保存这一步定义</button>'
+      + '<button class="btn sm warn" id="btnDelStage">删除</button></div>';
+    html += '<div class="ctx">' + (st.context||[]).map(c => '<code>' + c + '</code>').join('') + '</div>';
+  }
+
+  if (raw) {
+    html += '<div class="sec-title">模型原始返回<span class="ln"></span></div>';
+    html += '<details><summary>展开看它到底说了什么</summary><pre>' + esc(raw.slice(0, 6000)) + '</pre></details>';
+  }
+  if (S.job && S.job.xml && st.id === 'guard') {
+    html += '<div class="sec-title">场景 XML<span class="ln"></span></div>';
+    html += '<details><summary>展开 ' + (S.job.xml.length) + ' 字符</summary><pre>' + esc(S.job.xml.slice(0, 6000)) + '</pre></details>';
+  }
+  body.innerHTML = html;
+  wireRail(st);
+}
+
+function wireRail(st) {
+  const save = $('btnSaveDef');
+  if (save) save.onclick = async () => {
+    const def = JSON.parse(JSON.stringify(S.def));
+    const target = def.stages.find(x => x.id === st.id);
+    target.name = $('edName').value.trim() || target.id;
+    target.prompt = $('edPrompt').value;
+    target.output = $('edOutput').value;
+    target.model = $('edModel').value.trim();
+    target.required = $('edRequired').value.split(',').map(s => s.trim()).filter(Boolean);
+    await saveDef(def, '这一步的定义已保存，下次运行生效');
+  };
+  const del = $('btnDelStage');
+  if (del) del.onclick = async () => {
+    if (!confirm('删掉「' + st.name + '」这一步？')) return;
+    const def = JSON.parse(JSON.stringify(S.def));
+    def.stages = def.stages.filter(x => x.id !== st.id);
+    await saveDef(def, '已删除该步骤');
+    S.sel = (S.def.stages[0] || {}).id;
+    renderAll();
+  };
+}
+
+/* ---------------- 修订面板：单元 / 对话 / 撤销 ---------------- */
+
+function showRail(view, ref) {
+  S.rail = view;
+  if (ref !== undefined) S.revScene = ref;
+  $('railSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.rv === view));
+  if (view === 'rev') { renderRev(); loadRevisionData(false); }
+  else renderRail();
+}
+
+function renderRev() {
+  $('railBody').classList.add('hide');
+  $('revBody').classList.remove('hide');
+  $('railTitle').textContent = '修订对话';
+  $('railTag').textContent = S.job ? String(S.job.id).slice(-6) : '';
+  const box = $('revBody');
+  if (!S.job) { box.innerHTML = '<div class="empty">先新建或选中一个任务。</div>'; return; }
+
+  const units = S.units || [], conv = S.conv || [];
+  let html = '<div class="rev-top"><span class="cnt">单元 ' + units.length + ' · 对话 ' + conv.length + '</span>'
+    + '<button class="btn sm" id="revRefresh">刷新</button>'
+    + '<button class="btn sm warn" id="revClear">清空历史</button></div>';
+
+  if (!units.length) {
+    html += '<div class="empty" style="padding:12px 0">还没有可修订单元。先把「逐幕编排」和「守护交付」跑完。</div>';
+  } else {
+    html += units.map(u => {
+      const pick = S.revScene === u.ref;
+      return '<div class="rev-unit ' + (pick ? 'pick' : '') + '" data-ref="' + esc(u.ref) + '">'
+        + '<div class="u1"><b>' + esc('第 ' + ((u.index||0)+1) + ' 幕 · ' + u.ref) + '</b>'
+        + '<span class="sk">' + esc(u.skill || '') + '</span></div>'
+        + '<div class="u2">' + esc(u.caption || u.target || u.why || '') + '</div>'
+        + '<div class="u3"><button class="btn sm" data-act="pick">选这幕</button>'
+        + '<button class="btn sm teal" data-act="retry">直接重做</button></div></div>';
+    }).join('');
+  }
+
+  html += '<div class="rev-form"><label>修改要求</label>'
+    + '<textarea id="revMsg" placeholder="例如：这里太刺眼，换成缓慢出现，时长拉到 2 秒"></textarea>'
+    + '<div class="scope" id="revScope">' + (S.revScene ? ('已选：' + esc(S.revScene)) : '未选幕 · 整体对话') + '</div>'
+    + '<div class="row"><button class="btn teal" id="revRetry">改这一幕</button>'
+    + '<button class="btn" id="revChat">整体对话</button></div>'
+    + '<div class="row"><select id="revStage">'
+    + ['perform','classify','outline','plan'].map(x => '<option value="' + x + '">' + x + '</option>').join('')
+    + '</select><label style="display:flex;align-items:center;gap:5px;font-size:9.5px;color:var(--muted);margin:0">'
+    + '<input type="checkbox" id="revProp"> 连带下游</label></div></div>';
+
+  html += '<div class="sec-title">对话时间线<span class="ln"></span></div>';
+  if (!conv.length) html += '<div class="empty" style="padding:10px 0">还没有修订记录。</div>';
+  else html += conv.map(t => {
+    const mode = t.mode || 'chat';
+    return '<div class="turn ' + esc(t.status || '') + ' ' + (mode === 'revert' ? 'revert' : '') + ' ' + (t.reverted ? 'reverted' : '') + '">'
+      + '<div class="th"><em>' + esc(mode) + '</em><span>' + esc(t.at || '') + '</span>'
+      + '<span>' + esc((t.usage && t.usage.totalTokens) || 0) + ' tok</span></div>'
+      + '<div class="tm">' + esc(t.message || '') + '</div>'
+      + (t.summary ? '<div class="ts">' + esc(t.summary) + '</div>' : '')
+      + ((t.changes && t.changes.length) ? '<div class="chg">' + t.changes.slice(0, 8).map(c =>
+          '<code>' + esc(c.path) + ': ' + esc(String(c.before)) + ' → ' + esc(String(c.after)) + '</code>').join('') + '</div>' : '')
+      + (mode !== 'revert' && !t.reverted
+          ? '<div class="rv"><button class="btn sm warn" data-act="revert" data-id="' + esc(t.id) + '">撤销这一轮</button></div>' : '')
+      + '</div>';
+  }).join('');
+  box.innerHTML = html;
+  wireRev();
+}
+
+function wireRev() {
+  const box = $('revBody');
+  const refresh = $('revRefresh'); if (refresh) refresh.onclick = () => loadRevisionData(true);
+  const clear = $('revClear'); if (clear) clear.onclick = clearConversation;
+  box.querySelectorAll('.rev-unit').forEach(u => {
+    u.onclick = e => {
+      const ref = u.dataset.ref;
+      if (e.target.closest('[data-act="retry"]')) {
+        S.revScene = ref; renderRev();
+        const m = $('revMsg'); if (m) m.focus();
+        toast('已选 ' + ref + '，写下要求后点「改这一幕」');
+        return;
+      }
+      S.revScene = (S.revScene === ref) ? null : ref;
+      renderRev();
+    };
+  });
+  const retry = $('revRetry'); if (retry) retry.onclick = () => revSubmit('scene');
+  const chat = $('revChat'); if (chat) chat.onclick = () => revSubmit('chat');
+  box.querySelectorAll('[data-act="revert"]').forEach(b => b.onclick = () => revertTurn(b.dataset.id));
+}
+
+async function loadRevisionData(show) {
+  if (!S.job) return;
+  try {
+    const [u, c] = await Promise.all([
+      api('/api/jobs/' + S.job.id + '/units'),
+      api('/api/jobs/' + S.job.id + '/conversation')
+    ]);
+    S.units = u.units || [];
+    S.conv = c.turns || [];
+    if (S.revScene && !S.units.some(x => x.ref === S.revScene)) S.revScene = null;
+    if (S.rail === 'rev') renderRev();
+    if (show) toast('修订单元与对话已刷新', 'ok');
+  } catch (e) { if (show) toast('刷新失败：' + e.message, 'err'); }
+}
+
+async function revSubmit(mode) {
+  if (!S.job) { toast('先选中任务', 'err'); return; }
+  const input = $('revMsg'), message = (input && input.value.trim()) || '';
+  if (!message) { toast('先写修改要求', 'err'); return; }
+  if (mode === 'scene' && !S.revScene) { toast('先选一幕', 'err'); return; }
+  if (S.revBusy) return;
+  S.revBusy = true;
+  setBusy(true);
+  ['revRetry','revChat','revRefresh','revClear'].forEach(id => { const el = $(id); if (el) el.disabled = true; });
+  toast('提交修订，等待模型…');
+  try {
+    const path = mode === 'scene'
+      ? '/api/jobs/' + S.job.id + '/scenes/' + encodeURIComponent(S.revScene) + '/retry'
+      : '/api/jobs/' + S.job.id + '/chat';
+    const body = mode === 'scene'
+      ? { instruction: message, segment: null }
+      : { message, stage: ($('revStage') || {}).value || 'perform',
+          propagate: !!($('revProp') && $('revProp').checked) };
+    const r = await api(path, { method:'POST', body: JSON.stringify(body) });
+    S.job = r.job || S.job;
+    if (input) input.value = '';
+    await loadRevisionData(false);
+    renderAll();
+    toast((r.turn && r.turn.summary) || '修订完成', 'ok');
+  } catch (e) {
+    $('errbox').textContent = '修订失败：' + e.message;
+    $('errbox').className = 'errbox on';
+    toast('修订失败：' + e.message, 'err');
+  } finally {
+    S.revBusy = false; setBusy(false);
+    ['revRetry','revChat','revRefresh','revClear'].forEach(id => { const el = $(id); if (el) el.disabled = false; });
+  }
+}
+
+async function revertTurn(id) {
+  if (!S.job || S.revBusy) return;
+  if (!confirm('撤销这一轮修订？产物会恢复到改之前。')) return;
+  S.revBusy = true; setBusy(true);
+  toast('正在回滚…');
+  try {
+    const r = await api('/api/jobs/' + S.job.id + '/conversation/' + encodeURIComponent(id) + '/revert', { method:'POST' });
+    S.job = r.job || S.job;
+    await loadRevisionData(false);
+    renderAll();
+    toast('已撤销', 'ok');
+  } catch (e) { toast('撤销失败：' + e.message, 'err'); }
+  finally { S.revBusy = false; setBusy(false); }
+}
+
+async function clearConversation() {
+  if (!S.job) return;
+  if (!confirm('清空对话历史？产物不会变，快照仍保留。')) return;
+  try {
+    await api('/api/jobs/' + S.job.id + '/conversation', { method:'DELETE' });
+    await loadRevisionData(false);
+    toast('对话历史已清空', 'ok');
+  } catch (e) { toast('清空失败：' + e.message, 'err'); }
+}
+
+function renderAll() {
+  renderSteps(); renderFlow(); renderHead(); renderArtifact(); renderRail();
+}
+
+/* ---------------- 动作 ---------------- */
+
+function selectStage(sid) {
+  if (S.sel === sid) return;
+  S.sel = sid;
+  renderAll();
+}
+
+async function saveDef(def, msg) {
+  try {
+    const r = await api('/api/pipeline', {method:'PUT', body: JSON.stringify(def)});
+    S.def = r;
+    if (!S.def.stages.some(s => s.id === S.sel)) S.sel = (S.def.stages[0]||{}).id;
+    renderAll();
+    toast(msg || '流程已保存', 'ok');
+  } catch (e) { toast('保存失败：' + e.message, 'err'); }
+}
+
+async function loadPipeline() {
+  const r = await api('/api/pipeline');
+  S.def = r;
+  return r;
+}
+
+async function loadJob(id) {
+  const r = await api('/api/jobs/' + id);
+  S.job = r.job;
+  if (!S.def) S.def = S.job.definition;
+  if (!S.sel) S.sel = (S.def.stages[0]||{}).id;
+  S.units = []; S.conv = []; S.revScene = null;
+  loadRevisionData(false);          /* 修订数据异步补上，不阻塞工作台渲染 */
+  return S.job;
+}
+
+async function createJob() {
+  const raw = $('docInput').value.trim() || SAMPLE;
+  const paragraphs = parseDoc(raw);
+  if (!paragraphs.length) { toast('先粘一份公文', 'err'); return; }
+  try {
+    const r = await api('/api/jobs', {method:'POST', body: JSON.stringify({paragraphs, docId:'console'})});
+    S.job = r.job;
+    S.sel = (S.def.stages[0]||{}).id;
+    await refreshJobs();
+    renderAll();
+    toast('已建任务：' + (S.job.title||''), 'ok');
+  } catch (e) { toast('建任务失败：' + e.message, 'err'); }
+}
+
+async function refreshJobs() {
+  const r = await api('/api/jobs');
+  const sel = $('jobSel');
+  sel.innerHTML = r.jobs.map(j => '<option value="' + j.id + '">' + esc(j.title.slice(0,18)) + ' · ' + j.doneStages + '/6</option>').join('');
+  if (S.job) sel.value = S.job.id;
+}
+
+function setBusy(on) {
+  S.busy = on;
+  ['btnRun','btnRerun','btnRunAll','btnNew','btnSaveArt'].forEach(id => { const el = $(id); if (el) el.disabled = on; });
+}
+
+async function runStage(sid, force) {
+  if (!S.job) { toast('先新建任务', 'err'); return null; }
+  setBusy(true);
+  const st = S.def.stages.find(s => s.id === sid);
+  if (S.job.stages) S.job.stages[sid] = Object.assign({}, S.job.stages[sid], {status:'running'});
+  renderAll();
+  $('errbox').className = 'errbox';
+  try {
+    const r = await api('/api/jobs/' + S.job.id + '/stages/' + sid + '/run',
+      {method:'POST', body: JSON.stringify({force: !!force})});
+    S.job = r.job;
+    renderAll();
+    if (sid === 'perform' || sid === 'guard') loadRevisionData(false);
+    if (r.skipped) toast('这一步已有产物，直接复用（要重跑点「强制重跑」）');
+    else toast('「' + (st ? st.name : sid) + '」完成', 'ok');
+    return true;
+  } catch (e) {
+    $('errbox').textContent = '「' + (st ? st.name : sid) + '」失败：' + e.message;
+    $('errbox').className = 'errbox on';
+    try { await loadJob(S.job.id); } catch(_) {}
+    renderAll();
+    toast('失败：' + e.message, 'err');
+    return false;
+  } finally { setBusy(false); }
+}
+
+async function runAll() {
+  if (!S.job) { toast('先新建任务', 'err'); return; }
+  for (const st of S.def.stages) {
+    const status = stageStatus(st.id);
+    if (status === 'done' || status === 'edited') continue;
+    if (!st.enabled) continue;
+    const ok = await runStage(st.id, false);
+    if (!ok) return;
+  }
+  toast('全链跑完，可到「守护与交付」看幕表与 XML', 'ok');
+}
+
+/* ---------------- 事件 ---------------- */
+
+$('btnNew').onclick = createJob;
+$('btnSample').onclick = () => { $('docInput').value = SAMPLE; };
+$('railSeg').onclick = e => {
+  const b = e.target.closest('button[data-rv]'); if (!b) return;
+  showRail(b.dataset.rv, b.dataset.rv === 'rev' ? S.revScene : undefined);
+};
+$('btnRun').onclick = () => S.sel && runStage(S.sel, false);
+$('btnRerun').onclick = () => S.sel && runStage(S.sel, true);
+$('btnRunAll').onclick = runAll;
+$('jobSel').onchange = async (e) => {
+  try { await loadJob(e.target.value); S.sel = (S.def.stages[0]||{}).id; renderAll(); }
+  catch (err) { toast(err.message, 'err'); }
+};
+$('btnSaveArt').onclick = async () => {
+  if (!S.job || !S.sel) return;
+  let data;
+  try { data = JSON.parse($('artBox').value); }
+  catch (e) { toast('JSON 不合法：' + e.message, 'err'); return; }
+  try {
+    const r = await api('/api/jobs/' + S.job.id + '/stages/' + S.sel, {method:'PUT', body: JSON.stringify({artifact: data})});
+    S.job = r.job;
+    renderAll();
+    toast('产物已保存，可以只往下跑', 'ok');
+  } catch (e) { toast('保存失败：' + e.message, 'err'); }
+};
+$('btnAddStage').onclick = async () => {
+  const def = JSON.parse(JSON.stringify(S.def));
+  const n = def.stages.length + 1;
+  def.stages.splice(def.stages.length - 1, 0, {
+    id: 'stage' + n, name: '新步骤 ' + n, kind: 'llm', enabled: true,
+    desc: '这一步要解决什么问题？写给下一个人看。',
+    prompt: '你要基于前面的产物做一件具体的事。\n\n只输出 JSON 对象：\n{output}',
+    output: '{"result": "..."}', required: ['result'],
+    context: ['doc', 'artifacts']
+  });
+  await saveDef(def, '已插入一步，右侧可改它的提示词');
+  S.sel = 'stage' + n;
+  renderAll();
+};
+$('tabs').onclick = (e) => {
+  const b = e.target.closest('.tab');
+  if (!b) return;
+  S.view = b.dataset.view;
+  $('tabs').querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t === b));
+  renderArtifact();
+};
+
+(async function boot() {
+  try {
+    renderSvc(await api('/api/health'));
+  } catch (e) { $('svc').className = 'status bad'; $('svcTxt').textContent = '服务不可达'; }
+  try {
+    await loadPipeline();
+    S.sel = (S.def.stages[0]||{}).id;
+    await refreshJobs();
+    const j = await api('/api/jobs');
+    if (j.jobs && j.jobs.length) { await loadJob(j.jobs[0].id); await refreshJobs(); }
+    renderAll();
+  } catch (e) { toast('加载流程失败：' + e.message, 'err'); }
+  $('docInput').value = SAMPLE;
+})();
+</script>
+</body>
+</html>

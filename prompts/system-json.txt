@@ -1,0 +1,7 @@
+{system}
+
+【本轮输出协议】
+这一轮不提供工具调用，请直接返回 JSON 对象，不要输出 markdown 代码块，不要解释。
+两阶段改成一次输出：先在 analysis 字段里写文档理解（headline/coreMessage/structure/anchors），
+再在 scenes 字段里按这份理解编排——相当于把 analyze_document 与 add_scenes 都写进同一个 JSON。
+JSON 结构见下方【输出格式】。

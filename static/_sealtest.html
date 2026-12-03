@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><body style="background:#F7F2E6;margin:0;padding:30px">
+<div style="width:420px;height:420px" id="a"></div><div style="width:102px;height:102px" id="b"></div><div style="width:102px;height:102px" id="c"></div>
+<script>
+const name='南通市人民政府';
+const RB=43.4,fs=7.0,ls=1.5,arcLen=Math.PI*RB,textLen=[...name].length*(fs+ls);
+const start=Math.max(1.5,Math.min(46,((arcLen-textLen)/2)/arcLen*100));
+const svgHTML=`<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%">
+<defs><path id="sArc" d="M${(60-RB).toFixed(2)},60 A${RB},${RB} 0 0 1 ${(60+RB).toFixed(2)},60" fill="none"/></defs>
+<circle cx="60" cy="60" r="52" fill="none" stroke="#B3271E" stroke-width="3.6"/>
+<text font-size="7" fill="#B3271E" letter-spacing="1.5" font-family="SimSun,serif" font-weight="600">
+<textPath href="#sArc" startOffset="${start.toFixed(2)}%">${name}</textPath></text>
+<polygon points="60,45 62,55 72,55 64,61 67,71 60,65 53,71 56,61 48,55 58,55" fill="#B3271E"/>
+</svg>`;
+document.title='start='+start.toFixed(2);
+
+document.getElementById('b').innerHTML=svgHTML;
+/* c: 完全照 stage.html 的写法（Songti + 字重600 + 名称一致） */
+document.getElementById('c').innerHTML=`<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%">
+<defs><path id="sArc2" d="M16.60,60 A43.4,43.4 0 0 1 103.40,60" fill="none"/></defs>
+<circle cx="60" cy="60" r="52" fill="none" stroke="#B3271E" stroke-width="3.6" opacity=".93"/>
+<text font-size="7" fill="#B3271E" letter-spacing="1.5" font-family="Songti SC,SimSun,serif" font-weight="600">
+<textPath href="#sArc2" startOffset="28.00%">南通市人民政府</textPath></text>
+<polygon points="60,45 62,55 72,55 64,61 67,71 60,65 53,71 56,61 48,55 58,55" fill="#B3271E"/>
+</svg>`;
+</script>

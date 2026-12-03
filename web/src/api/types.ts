@@ -1,0 +1,208 @@
+/**
+ * 后端契约类型（来源：app/api.py + docs/INTEGRATION_REVISIONS.md）。
+ * 只声明前端真正消费的字段；后端新增字段通过索引签名兼容，不让类型成为演进的阻力。
+ */
+
+export type Role = 'leader' | 'officer' | 'public'
+export type Engine = 'auto' | 'rule' | 'llm-tools' | 'llm-json'
+
+export type StageStatus = 'idle' | 'running' | 'done' | 'error' | 'edited'
+
+export interface LlmState {
+  configured: boolean
+  provider?: string
+  model?: string
+}
+
+export interface Health {
+  ok: boolean
+  version?: string
+  skills?: number
+  llm?: LlmState
+  [k: string]: unknown
+}
+
+export interface CapabilitySpec {
+  key: string
+  label: string
+  desc?: string
+  [k: string]: unknown
+}
+
+export interface CapabilitySchema {
+  ok: boolean
+  capabilities?: CapabilitySpec[]
+  presets?: Record<string, Record<string, boolean> | null>
+  [k: string]: unknown
+}
+
+export interface ParagraphIn {
+  k: string
+  t: string
+}
+
+export interface AnalyzeIn {
+  docId?: string
+  docType?: string
+  paragraphs?: ParagraphIn[]
+  text?: string
+  role?: Role
+  engine?: Engine
+  capabilities?: Record<string, boolean> | null
+}
+
+export interface Scene {
+  skill?: string
+  effect?: string
+  tag?: string
+  target?: string
+  text?: string
+  caption?: string
+  dur?: number | string
+  hold?: number | string
+  why?: string
+  [k: string]: unknown
+}
+
+export interface AnalyzeResult {
+  ok: boolean
+  scenes?: Scene[]
+  meta?: Record<string, unknown>
+  xml?: string
+  negotiation?: Record<string, unknown>
+  [k: string]: unknown
+}
+
+export interface StageDef {
+  id: string
+  name: string
+  kind: 'llm' | 'code' | string
+  prompt?: string
+  desc?: string
+  output?: string
+  [k: string]: unknown
+}
+
+export interface PipelineDef {
+  stages: StageDef[]
+  [k: string]: unknown
+}
+
+export interface StageState {
+  status: StageStatus
+  at?: string
+  ms?: number
+  latencyMs?: number
+  model?: string
+  attempts?: number
+  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number }
+  error?: string
+  skipped?: boolean
+  [k: string]: unknown
+}
+
+export interface Job {
+  id: string
+  title?: string
+  docId?: string
+  createdAt?: string
+  stages: Record<string, StageState>
+  artifacts: Record<string, unknown>
+  definition?: PipelineDef
+  xml?: string
+  doneStages?: number
+  [k: string]: unknown
+}
+
+export interface JobSummary {
+  id: string
+  title: string
+  doneStages: number
+  [k: string]: unknown
+}
+
+export interface UnitSegment {
+  ref?: string
+  paragraph?: number
+  target?: string
+  skill?: string
+  caption?: string
+  intensity?: number
+  dur?: number
+  hold?: number
+  [k: string]: unknown
+}
+
+export interface RevisionUnit {
+  index: number
+  /** 场景引用，如 s1 —— 定向重试接口的 scene 参数 */
+  ref: string
+  paragraph?: number
+  page?: number
+  role?: string
+  skill?: string
+  tag?: string
+  target?: string
+  caption?: string
+  why?: string
+  segments?: UnitSegment[]
+  [k: string]: unknown
+}
+
+export interface FieldChange {
+  path: string
+  before: unknown
+  after: unknown
+}
+
+export type TurnMode = 'scene' | 'chat' | 'revert'
+
+export interface Turn {
+  id: string
+  at?: string
+  mode: TurnMode
+  status?: string
+  message?: string
+  scope?: Record<string, unknown>
+  summary?: string
+  changes?: FieldChange[]
+  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number }
+  model?: string
+  attempts?: number
+  latencyMs?: number
+  raw?: string
+  reverted?: boolean
+  [k: string]: unknown
+}
+
+export interface UnitsResult {
+  ok: boolean
+  jobId: string
+  count: number
+  units: RevisionUnit[]
+}
+
+export interface ConversationResult {
+  ok: boolean
+  turns: Turn[]
+}
+
+export interface RevisionResult {
+  ok: boolean
+  turn?: Turn
+  job?: Job
+  usable?: boolean
+}
+
+export interface CreateJobIn {
+  paragraphs: ParagraphIn[]
+  docId?: string
+  docType?: string
+  role?: Role
+}
+
+export interface ChatIn {
+  message: string
+  stage?: string
+  propagate?: boolean
+}

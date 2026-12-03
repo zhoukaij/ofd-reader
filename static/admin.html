@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OFD 阅读器 · 提示词管理后台</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#08090C;--panel:rgba(255,255,255,.038);--panel2:rgba(255,255,255,.06);
+  --line:rgba(255,255,255,.085);--line2:rgba(255,255,255,.14);
+  --txt:#E9E7E2;--sub:#A7AAB4;--muted:#71757F;
+  --gold:#E5B45C;--gold-soft:rgba(229,180,92,.16);
+  --red:#D9443C;--teal:#5FD0C0;--green:#67C98A;
+  --ui:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--ui);font-size:13px;overflow:hidden;
+  background-image:radial-gradient(900px 600px at 12% -10%,rgba(229,180,92,.10),transparent 60%),
+  radial-gradient(900px 700px at 100% 110%,rgba(95,208,192,.05),transparent 55%)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.13);border-radius:8px}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.22)}
+::-webkit-scrollbar-track{background:transparent}
+
+.wrap{display:grid;grid-template-rows:58px minmax(0,1fr);height:100vh}
+.top{display:flex;align-items:center;gap:16px;padding:0 18px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.01));z-index:10}
+.logo{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-weight:700;font-size:15px;
+  color:#1a1408;background:linear-gradient(150deg,#F0C878,#D5A044);box-shadow:0 4px 16px rgba(229,180,92,.28)}
+.brand b{font-size:14px;letter-spacing:.12em;font-weight:600;display:block}
+.brand i{font-style:normal;font-size:10px;color:var(--muted);display:block;margin-top:1px}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:9px}
+.status{font-size:11px;color:var(--muted);font-family:var(--mono);display:flex;align-items:center;gap:6px}
+.status .dot{width:6px;height:6px;border-radius:50%;background:#555960}
+.status.ok .dot{background:var(--teal);box-shadow:0 0 8px var(--teal)}
+.status.bad .dot{background:var(--red);box-shadow:0 0 8px var(--red)}
+.btn{height:31px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.03);
+  color:var(--sub);font-size:11.5px;font-family:var(--ui);cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:.18s}
+.btn:hover{color:var(--txt);border-color:var(--line2);background:rgba(255,255,255,.06)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{color:#1a1408;background:linear-gradient(150deg,#F0C878,#D5A044);border-color:transparent;font-weight:600}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.warn{color:var(--red);border-color:rgba(217,68,60,.3)}
+.btn.teal{color:var(--teal);border-color:rgba(95,208,192,.3)}
+
+.body{display:grid;grid-template-columns:284px minmax(0,1fr);min-height:0}
+.side{border-right:1px solid var(--line);background:rgba(0,0,0,.16);display:flex;flex-direction:column;min-height:0}
+.side-head{padding:14px 14px 10px}
+.side-head h2{margin:0;font-size:10.5px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase;font-weight:600}
+.search{width:100%;height:29px;margin-top:10px;border-radius:7px;border:1px solid var(--line);background:rgba(255,255,255,.03);
+  color:var(--txt);font-size:11px;padding:0 9px;outline:none;font-family:var(--ui)}
+.search:focus{border-color:rgba(229,180,92,.45)}
+.search::placeholder{color:#555A64}
+.plist{overflow-y:auto;padding:2px 8px 14px;flex:1}
+.pitem{width:100%;text-align:left;border:1px solid transparent;background:transparent;color:var(--sub);
+  border-radius:9px;padding:10px;cursor:pointer;display:block;margin-bottom:3px;transition:.15s}
+.pitem:hover{background:rgba(255,255,255,.045);color:var(--txt)}
+.pitem.on{background:rgba(229,180,92,.09);border-color:rgba(229,180,92,.28)}
+.pitem .l1{display:flex;align-items:center;gap:7px}
+.pitem .l1 b{font-size:12px;font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pitem .badge{font-size:9px;padding:1.5px 5px;border-radius:4px;font-family:var(--mono)}
+.pitem .badge.mod{color:var(--gold);background:var(--gold-soft);border:1px solid rgba(229,180,92,.25)}
+.pitem .badge.def{color:#5E626B;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.pitem .l2{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:9.5px;color:#656973;font-family:var(--mono)}
+.pitem .l2 .fp{color:#878B95}
+.pitem .dirty{width:5px;height:5px;border-radius:50%;background:var(--gold);box-shadow:0 0 7px var(--gold);flex:0 0 auto}
+.side-foot{padding:11px 14px;border-top:1px solid var(--line);font-size:10px;color:#585C65;line-height:1.6}
+.side-foot code{font-family:var(--mono);color:#7C8089;word-break:break-all}
+
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.editor{flex:1;display:flex;flex-direction:column;min-height:0;padding:18px 20px 0}
+.editor-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:12px}
+.editor-head h1{margin:0;font-size:16px;font-weight:600;letter-spacing:.02em}
+.editor-head p{margin:5px 0 0;font-size:11px;color:var(--muted);line-height:1.6;max-width:720px}
+.editor-meta{margin-left:auto;text-align:right;flex:0 0 auto;font-size:10px;color:#5E626B;font-family:var(--mono);line-height:1.8}
+.editor-meta b{color:var(--gold);font-weight:500}
+.vars{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px;align-items:center}
+.vars span{font-size:10px;color:#666A73}
+.vars code{font-family:var(--mono);font-size:10px;color:var(--teal);background:rgba(95,208,192,.09);
+  border:1px solid rgba(95,208,192,.2);padding:2px 6px;border-radius:4px}
+textarea{flex:1;min-height:160px;width:100%;resize:none;border:1px solid var(--line2);border-radius:11px;
+  background:rgba(0,0,0,.28);color:#DDE5E0;font-family:var(--mono);font-size:12.5px;line-height:1.75;
+  padding:16px 18px;outline:none;transition:.18s;tab-size:2}
+textarea:focus{border-color:rgba(229,180,92,.5);box-shadow:0 0 0 3px rgba(229,180,92,.07)}
+.actions{display:flex;align-items:center;gap:8px;padding:12px 0 14px}
+.actions .spacer{flex:1}
+.saved{font-size:10.5px;color:#60646D;font-family:var(--mono)}
+
+.verify{border-top:1px solid var(--line);padding:14px 20px 18px;background:rgba(0,0,0,.12);max-height:44%;overflow-y:auto}
+.verify-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.verify-head h3{margin:0;font-size:10.5px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
+.verify-head .sub{font-size:10px;color:#5E626B}
+.vgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.vbox{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:9px 11px}
+.vbox label{display:block;font-size:9.5px;color:#6A6E77;margin-bottom:5px;letter-spacing:.06em}
+.vbox b{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--txt)}
+.vbox b.teal{color:var(--teal)}
+.vbox b.gold{color:var(--gold)}
+.vbox b.green{color:var(--green)}
+.vbox b.red{color:var(--red)}
+.vres{border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.2);padding:10px 12px;font-size:11px;line-height:1.8;color:var(--sub)}
+.vres .row{display:flex;gap:8px}
+.vres .row .k{color:#6A6E77;flex:0 0 62px}
+.vres .row .v{color:var(--txt);word-break:break-word}
+.vres ol{margin:8px 0 0;padding-left:18px;color:var(--sub)}
+.vres li{margin-bottom:3px}
+.vres .empty{color:#5E626B}
+.toast{position:fixed;right:20px;bottom:20px;padding:11px 15px;border-radius:9px;font-size:12px;z-index:99;
+  background:#161A20;border:1px solid var(--line2);color:var(--txt);box-shadow:0 12px 34px rgba(0,0,0,.5);
+  opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+.toast.on{opacity:1;transform:none}
+.toast.err{border-color:rgba(217,68,60,.45);color:#FFB4AE}
+.toast.ok{border-color:rgba(95,208,192,.4);color:#B9EFE4}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="logo">戏</div>
+    <div class="brand"><b>OFD 阅读器 · 提示词管理</b><i>编辑后下一次编排立即生效，无需重启服务</i></div>
+    <div class="top-right">
+      <div class="status" id="svc"><span class="dot"></span><span id="svcTxt">检测中…</span></div>
+      <a class="btn" href="/admin" style="text-decoration:none">← 编排工作台</a>
+      <a class="btn" href="/" style="text-decoration:none">演示页</a>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="side">
+      <div class="side-head">
+        <h2>提示词清单</h2>
+        <input class="search" id="search" placeholder="搜索名称 / 说明…" />
+      </div>
+      <div class="plist" id="plist"></div>
+      <div class="side-foot">文件目录：<code id="pdir">—</code></div>
+    </aside>
+
+    <main class="main">
+      <section class="editor">
+        <div class="editor-head">
+          <div>
+            <h1 id="title">加载中…</h1>
+            <p id="desc"></p>
+          </div>
+          <div class="editor-meta" id="emeta"></div>
+        </div>
+        <div class="vars" id="vars"></div>
+        <textarea id="ta" spellcheck="false" placeholder="提示词内容…"></textarea>
+        <div class="actions">
+          <button class="btn primary" id="save">保存并生效</button>
+          <button class="btn warn" id="reset">恢复默认</button>
+          <button class="btn teal" id="verify">验证生效（真跑一次编排）</button>
+          <span class="spacer"></span>
+          <span class="saved" id="saved">Ctrl+S 保存</span>
+        </div>
+      </section>
+
+      <section class="verify">
+        <div class="verify-head">
+          <h3>生效验证</h3>
+          <span class="sub">用固定短文真调一次模型，对比「文件指纹」和「本次编排使用的指纹」</span>
+        </div>
+        <div class="vgrid">
+          <div class="vbox"><label>当前文件指纹</label><b class="gold" id="vFile">—</b></div>
+          <div class="vbox"><label>本次编排指纹</label><b class="teal" id="vUsed">—</b></div>
+          <div class="vbox"><label>一致性</label><b id="vMatch">未验证</b></div>
+          <div class="vbox"><label>引擎 / 耗时</label><b id="vEngine">—</b></div>
+        </div>
+        <div class="vres" id="vres"><div class="empty">点「验证生效」后，这里显示本次生成的前几幕剧本。</div></div>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  const $ = s => document.querySelector(s);
+  let items = [], current = null, dirty = false;
+
+  function toast(msg, kind){
+    const t = $('#toast');
+    t.textContent = msg;
+    t.className = 'toast on ' + (kind || '');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(()=>{ t.className='toast'; }, 2600);
+  }
+  async function api(url, opts){
+    const r = await fetch(url, Object.assign({headers:{'Content-Type':'application/json'}}, opts||{}));
+    const d = await r.json().catch(()=>({ok:false,detail:'响应不是 JSON'}));
+    if(!r.ok || d.ok === false) throw new Error(d.detail || ('HTTP '+r.status));
+    return d;
+  }
+
+  async function load(){
+    try{
+      const d = await api('/api/admin/prompts');
+      items = d.prompts;
+      $('#pdir').textContent = d.dir;
+      renderList();
+      const h = await api('/api/health');
+      const on = h.llm && h.llm.configured;
+      $('#svc').className = 'status ' + (on ? 'ok' : 'bad');
+      $('#svcTxt').textContent = on ? (h.llm.provider + ' / ' + h.llm.model) : '模型未配置';
+      if(!current && items.length) select(items[0]);
+    }catch(e){ toast('载入失败：'+e.message, 'err'); }
+  }
+
+  function renderList(){
+    const q = ($('#search').value||'').trim().toLowerCase();
+    const list = items.filter(p => !q || (p.label+p.name+p.description).toLowerCase().includes(q));
+    $('#plist').innerHTML = list.map(p => {
+      const mod = p.isDefault ? '<span class="badge def">默认</span>' : '<span class="badge mod">已改</span>';
+      const dd = (current && current.name===p.name && dirty) ? '<span class="dirty"></span>':'';
+      return '<button class="pitem '+(current&&current.name===p.name?'on':'')+'" data-name="'+p.name+'">'
+        + '<span class="l1">'+dd+'<b>'+esc(p.label)+'</b>'+mod+'</span>'
+        + '<span class="l2"><span class="fp">'+p.fingerprint+'</span><span>'+p.length+' 字</span><span>'+esc(p.modifiedAt.slice(5))+'</span></span>'
+        + '</button>';
+    }).join('') || '<div style="padding:14px;color:#666;font-size:11px">没有匹配的提示词</div>';
+    $('#plist').querySelectorAll('.pitem').forEach(b=>{
+      b.onclick = ()=>{
+        if(dirty && !confirm('当前编辑内容尚未保存，确定切换吗？')) return;
+        select(items.find(p=>p.name===b.dataset.name));
+      };
+    });
+  }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+  function select(p){
+    if(!p) return;
+    current = p; dirty = false;
+    $('#title').textContent = p.label;
+    $('#desc').textContent = p.description;
+    $('#ta').value = p.content;
+    $('#vars').innerHTML = p.placeholders.length
+      ? '<span>可用变量</span>' + p.placeholders.map(v=>'<code>{'+v+'}</code>').join('') + '<span>（保存时原样保留，运行时自动替换）</span>'
+      : '<span>无变量，原样发给模型</span>';
+    updateMeta();
+    renderList();
+  }
+  function updateMeta(){
+    if(!current) return;
+    const n = $('#ta').value.length;
+    $('#emeta').innerHTML = '指纹 <b>'+current.fingerprint+'</b><br>'
+      + n+' 字符 · '+esc(current.modifiedAt)+'<br>'+esc(current.file);
+    $('#saved').textContent = dirty ? '● 有未保存改动' : (current.isDefault ? '当前是默认值' : '已保存（生效中）');
+    $('#saved').style.color = dirty ? 'var(--gold)' : '';
+  }
+
+  $('#search').oninput = renderList;
+  $('#ta').oninput = ()=>{ dirty = true; updateMeta(); renderList(); };
+  document.addEventListener('keydown', e=>{
+    if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='s'){ e.preventDefault(); save(); }
+  });
+
+  async function save(){
+    if(!current) return;
+    try{
+      const d = await api('/api/admin/prompts/'+encodeURIComponent(current.name), {
+        method:'PUT', body: JSON.stringify({content:$('#ta').value})
+      });
+      items = items.map(p=>p.name===d.prompt.name?d.prompt:p);
+      current = items.find(p=>p.name===d.prompt.name);
+      dirty = false;
+      updateMeta(); renderList();
+      $('#vFile').textContent = d.active.system;
+      toast('已保存，下一次编排立即生效', 'ok');
+    }catch(e){ toast('保存失败：'+e.message, 'err'); }
+  }
+  $('#save').onclick = save;
+
+  $('#reset').onclick = async ()=>{
+    if(!current) return;
+    if(!confirm('确定把「'+current.label+'」恢复为内置默认？当前内容会被覆盖。')) return;
+    try{
+      const d = await api('/api/admin/prompts/'+encodeURIComponent(current.name)+'/reset', {method:'POST'});
+      items = items.map(p=>p.name===d.prompt.name?d.prompt:p);
+      current = items.find(p=>p.name===d.prompt.name);
+      dirty = false;
+      $('#ta').value = current.content;
+      updateMeta(); renderList();
+      toast('已恢复默认', 'ok');
+    }catch(e){ toast('恢复失败：'+e.message, 'err'); }
+  };
+
+  $('#verify').onclick = async ()=>{
+    const btn = $('#verify');
+    btn.disabled = true; const old = btn.textContent; btn.textContent = '验证中…（约 5~10 秒）';
+    try{
+      if(dirty) await save();
+      const d = await api('/api/admin/prompts/meta/verify', {method:'POST'});
+      $('#vFile').textContent = d.active.system;
+      $('#vUsed').textContent = d.promptHash || '—';
+      const same = d.promptHash && d.promptHash === d.active.system;
+      const m = $('#vMatch');
+      m.textContent = same ? '一致 ✓ 真实生效' : '不一致 ✗';
+      m.className = same ? 'green' : 'red';
+      $('#vEngine').textContent = d.engine + ' / ' + (d.latencyMs/1000).toFixed(1)+'s';
+      $('#vEngine').className = d.engine && d.engine!=='rule' ? 'teal' : 'gold';
+      const rows = [
+        '<div class="row"><span class="k">模型</span><span class="v">'+esc((d.scenes&&d.scenes.length)||0)+' 幕 / '
+          + esc(d.fallbackReason || (d.engine==='rule'?'规则导演':'模型生成'))+'</span></div>'
+      ];
+      rows.push('<ol>'+(d.scenes||[]).map(s=>'<li>'+esc(s.tag||'—')+' · '+esc(s.skill||'—')+'：'+esc(s.text||'')
+        +(s.why?'<br><span style="color:#6A6E77">理由：'+esc(s.why)+'</span>':'')+'</li>').join('')+'</ol>');
+      $('#vres').innerHTML = rows.join('');
+      toast(same?'验证通过：本次编排用了当前提示词':'指纹不一致，请检查', same?'ok':'err');
+    }catch(e){ toast('验证失败：'+e.message,'err'); }
+    finally{ btn.disabled=false; btn.textContent=old; }
+  };
+
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,2192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OFD 阅读器 · 沉浸式 OFD 智能体阅读装置（Demo）</title>
+<style>
+/* ============================================================
+   OFD 阅读器 Demo — 设计基调：暗场剧场 + 一盏纸灯
+   左侧智能体流水线 · 中间版式纸页 · 右侧剧本 / 技能库
+   ============================================================ */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#08090C;
+  --bg2:#0E1015;
+  --panel:rgba(255,255,255,.038);
+  --panel2:rgba(255,255,255,.06);
+  --line:rgba(255,255,255,.085);
+  --line2:rgba(255,255,255,.14);
+  --txt:#E9E7E2;
+  --sub:#A7AAB4;
+  --muted:#71757F;
+  --gold:#E5B45C;
+  --gold-soft:rgba(229,180,92,.16);
+  --red:#D9443C;
+  --teal:#5FD0C0;
+  --paper:#F7F3E9;
+  --ink:#22232A;
+  --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
+  --serif: "Songti SC", "SimSun", "Source Han Serif SC", "Noto Serif CJK SC", serif;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--txt);font-family:var(--ui);
+  overflow:hidden;font-size:13px;
+  background-image:
+    radial-gradient(900px 600px at 18% -10%, rgba(229,180,92,.10), transparent 60%),
+    radial-gradient(1000px 700px at 100% 110%, rgba(95,208,192,.05), transparent 55%);
+}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.13);border-radius:8px}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.22)}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ---------------- 布局 ---------------- */
+.app{
+  display:grid;grid-template-columns:266px minmax(0,1fr) 392px;grid-template-rows:58px minmax(0,1fr);
+  grid-template-areas:"top top top" "rail main panel";
+  height:100vh;
+}
+.topbar{
+  grid-area:top;display:flex;align-items:center;gap:18px;
+  padding:0 18px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.01));
+  backdrop-filter:blur(14px);z-index:40;
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{
+  width:30px;height:30px;border-radius:9px;display:grid;place-items:center;
+  font-family:var(--serif);font-weight:700;font-size:16px;color:#1a1408;
+  background:linear-gradient(150deg,#F0C878,#D5A044);
+  box-shadow:0 4px 16px rgba(229,180,92,.28), inset 0 1px 0 rgba(255,255,255,.6);
+}
+.brand b{font-size:15px;letter-spacing:.14em;font-weight:600}
+.brand i{display:block;font-style:normal;font-size:10.5px;color:var(--muted);letter-spacing:.06em;margin-top:1px}
+.top-doc{
+  margin-left:6px;padding-left:18px;border-left:1px solid var(--line);
+  font-size:11.5px;color:var(--sub);display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;
+}
+.top-doc b{color:var(--txt);font-weight:500}
+.top-doc .dot{width:5px;height:5px;border-radius:50%;background:var(--teal);box-shadow:0 0 8px var(--teal)}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+.tbtn{
+  height:30px;padding:0 11px;border-radius:8px;border:1px solid var(--line);
+  background:rgba(255,255,255,.03);color:var(--sub);font-size:11.5px;font-family:var(--ui);
+  cursor:pointer;display:flex;align-items:center;gap:6px;transition:.18s;white-space:nowrap;
+}
+.tbtn:hover{color:var(--txt);border-color:var(--line2);background:rgba(255,255,255,.06)}
+.tbtn.on{color:#1a1408;background:linear-gradient(150deg,#F0C878,#D5A044);border-color:transparent;font-weight:600}
+.tbtn .ic{font-size:12px;opacity:.9}
+.tbtn.accent{color:var(--gold);border-color:rgba(229,180,92,.34)}
+
+/* ---------------- 左栏 ---------------- */
+.rail{grid-area:rail;border-right:1px solid var(--line);overflow-y:auto;padding:14px 12px 20px;display:flex;flex-direction:column;gap:10px;background:rgba(0,0,0,.16)}
+.card{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:12px}
+.card-h{
+  display:flex;align-items:center;justify-content:space-between;
+  font-size:10.5px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;margin-bottom:10px;
+}
+.card-h em{font-style:normal;letter-spacing:0;text-transform:none;color:var(--teal);font-size:10.5px;display:flex;align-items:center;gap:5px}
+.card-h em::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;box-shadow:0 0 7px currentColor}
+.file{display:flex;gap:10px;align-items:center}
+.file-ico{
+  width:36px;height:44px;border-radius:5px;flex:0 0 auto;display:grid;place-items:center;font-size:8.5px;font-weight:700;letter-spacing:.04em;
+  color:#7a5a18;background:linear-gradient(160deg,#F6E7C6,#E8D2A4);border:1px solid rgba(229,180,92,.5);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.5);
+}
+.file b{display:block;font-size:12.5px;font-weight:500;margin-bottom:4px;line-height:1.4}
+.file span{font-size:10.5px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
+.chip{font-size:10px;padding:2.5px 7px;border-radius:5px;color:var(--gold);background:var(--gold-soft);border:1px solid rgba(229,180,92,.24)}
+.chip.gray{color:var(--sub);background:rgba(255,255,255,.05);border-color:var(--line)}
+
+.agents{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:1px}
+.agents li{
+  display:flex;align-items:center;gap:9px;padding:7px 4px;border-radius:7px;font-size:11.5px;color:var(--muted);
+  transition:.25s;position:relative;
+}
+.agents li .lig{width:6px;height:6px;border-radius:50%;background:#3A3D45;flex:0 0 auto;transition:.3s;position:relative}
+.agents li .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agents li .st{font-size:9.5px;color:#4E525B;font-family:var(--mono)}
+.agents li.run{color:var(--txt);background:rgba(229,180,92,.07)}
+.agents li.run .lig{background:var(--gold);box-shadow:0 0 0 3px rgba(229,180,92,.16),0 0 10px var(--gold);animation:pulseDot 1s infinite}
+.agents li.run .st{color:var(--gold)}
+.agents li.done{color:var(--sub)}
+.agents li.done .lig{background:var(--teal)}
+.agents li.done .st{color:#3E7A72}
+@keyframes pulseDot{50%{opacity:.35}}
+
+.roles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px}
+.roles button{
+  height:28px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--muted);
+  font-size:11px;cursor:pointer;font-family:var(--ui);transition:.18s;
+}
+.roles button:hover{color:var(--txt);border-color:var(--line2)}
+.roles button.on{background:rgba(229,180,92,.14);border-color:rgba(229,180,92,.4);color:var(--gold);font-weight:600}
+.caps{display:flex;flex-wrap:wrap;gap:5px}
+.caps button{font-size:9.5px;padding:4px 7px;border-radius:6px;border:1px solid var(--line);
+  background:rgba(255,255,255,.03);color:var(--muted);cursor:pointer;font-family:var(--ui)}
+.caps button:hover{color:var(--txt)}
+.caps button.on{color:var(--gold);border-color:rgba(229,180,92,.4);background:rgba(229,180,92,.12)}
+.caps button.preset{width:100%;color:var(--teal);border-color:rgba(95,208,192,.32);background:rgba(95,208,192,.06)}
+.hint{margin:8px 0 0;font-size:10.5px;line-height:1.65;color:var(--muted)}
+.doc-input{
+  width:100%;min-height:96px;resize:vertical;border:1px solid var(--line);border-radius:8px;
+  background:rgba(255,255,255,.03);color:var(--txt);font-family:var(--ui);font-size:10.5px;line-height:1.6;
+  padding:9px;outline:none;transition:.18s;
+}
+.doc-input:focus{border-color:rgba(229,180,92,.5)}
+.doc-input::placeholder{color:#555A64}
+.doc-actions{display:flex;gap:6px;margin-top:7px}
+.doc-actions button{
+  flex:1;height:29px;border-radius:7px;border:1px solid var(--line);
+  background:rgba(255,255,255,.03);color:var(--sub);font-size:10.5px;cursor:pointer;font-family:var(--ui);
+}
+.doc-actions button.pri{border-color:rgba(229,180,92,.42);background:rgba(229,180,92,.14);color:var(--gold)}
+.doc-actions button:hover{filter:brightness(1.15)}
+.paper-empty{
+  display:grid;place-items:center;height:100%;min-height:760px;text-align:center;
+  color:#8A8D95;font-size:12px;line-height:2;padding:40px;
+}
+.paper-empty b{display:block;color:var(--gold);font-size:14px;margin-bottom:8px;font-weight:600}
+.rail-foot{margin-top:auto;font-size:10px;color:#4C4F57;line-height:1.7;padding:0 4px}
+
+/* ---------------- 主舞台 ---------------- */
+.main{grid-area:main;position:relative;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.stage-wrap{flex:1;overflow:auto;padding:30px 20px 16px;display:flex;justify-content:center;align-items:flex-start;perspective:1400px}
+.stage{width:min(720px,100%);transition:filter .5s;position:relative}
+.paper{
+  background:var(--paper);color:var(--ink);border-radius:3px;position:relative;
+  padding:56px 62px 64px;min-height:960px;
+  box-shadow:0 40px 90px -20px rgba(0,0,0,.78), 0 0 0 1px rgba(255,255,255,.06), 0 0 120px rgba(229,180,92,.045);
+  background-image:
+    radial-gradient(120% 90% at 15% 0%, #FFFDF7 0%, rgba(255,253,247,0) 55%),
+    radial-gradient(100% 80% at 90% 100%, #EFE7D5 0%, rgba(239,231,213,0) 60%),
+    linear-gradient(#F8F4EA,#F5F0E4);
+  overflow:hidden;
+}
+.paper::after{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+  background-image:repeating-linear-gradient(0deg,rgba(120,100,60,.022) 0 1px,transparent 1px 3px);
+}
+
+/* 公文体 */
+.doc{font-family:var(--serif);color:var(--ink);position:relative;z-index:2}
+.doc .redhead{
+  color:#C0392B;font-weight:700;font-size:20px;letter-spacing:.34em;text-align:center;
+  padding-bottom:14px;
+}
+.doc .redline{height:2.5px;background:#C0392B;margin:0 0 4px;border-radius:2px;position:relative;overflow:hidden}
+.doc .docno{
+  display:flex;justify-content:space-between;font-size:11.5px;letter-spacing:.06em;color:#3A3B42;
+  padding:8px 0 0;margin-bottom:26px;
+}
+.doc h1{
+  font-size:23px;line-height:1.62;font-weight:700;text-align:center;letter-spacing:.04em;text-wrap:balance;
+  margin:0 0 28px;color:#1B1C22;
+}
+.doc p{margin:0 0 15px;font-size:15px;line-height:2.02;text-align:justify;text-indent:2em;letter-spacing:.012em}
+.doc p.addr{text-indent:0;margin-bottom:14px}
+.doc p.h2{text-indent:0;font-weight:700;font-size:15px;margin:18px 0 10px;letter-spacing:.02em}
+.doc p.item{text-indent:2em;margin-bottom:10px}
+.doc .sign{margin-top:80px;text-align:right;font-size:15px;line-height:2.1;position:relative;padding-right:8px}
+.doc .sign .org{display:block;letter-spacing:.08em}
+.doc .sign .date{display:block;color:#4A4B52}
+.seal{
+  position:absolute;right:-26px;top:-100px;width:116px;height:116px;opacity:0;transform:rotate(-14deg) scale(.7);
+  transition:opacity .5s,transform .6s cubic-bezier(.2,1.4,.4,1);pointer-events:none;
+}
+.seal.show{opacity:.82;transform:rotate(-14deg) scale(1)}
+.seal svg{width:100%;height:100%;display:block}
+
+/* 播放态：其余段落退场 */
+.stage.performing .doc .fx-para:not(.is-active){opacity:.34;filter:blur(.4px)}
+.doc .fx-para{transition:opacity .45s ease,filter .45s ease;position:relative}
+.doc .fx-para.is-active{opacity:1;filter:none;z-index:3}
+.doc .fx-para:hover{background:rgba(229,180,92,.07);cursor:pointer}
+.doc p.fx-char{text-align:left}
+.stage.audition .doc .fx-para:not(.is-active){opacity:.3}
+
+/* 整页色调表演：对应专利里「对整个页面的颜色进行变化」 */
+.stage .paper{transition:box-shadow .7s ease}
+.stage.mood-alert .paper{box-shadow:0 40px 90px -20px rgba(0,0,0,.82),0 0 0 1px rgba(217,68,60,.3),0 0 150px rgba(217,68,60,.17)}
+.stage.mood-open .paper{box-shadow:0 40px 90px -20px rgba(0,0,0,.78),0 0 0 1px rgba(255,255,255,.08),0 0 150px rgba(229,180,92,.1)}
+.stage.mood-seal .paper{box-shadow:0 40px 90px -20px rgba(0,0,0,.8),0 0 0 1px rgba(192,57,43,.22),0 0 150px rgba(192,57,43,.15)}
+.stage.mood-focus .paper{box-shadow:0 40px 90px -25px rgba(0,0,0,.9),0 0 0 1px rgba(229,180,92,.16),0 0 80px rgba(0,0,0,.55)}
+
+/* 字幕 */
+.caption{
+  position:absolute;left:50%;bottom:104px;transform:translate(-50%,14px);
+  width:min(620px,86%);padding:12px 16px;border-radius:12px;
+  background:linear-gradient(180deg,rgba(14,16,21,.92),rgba(10,11,15,.92));
+  border:1px solid rgba(229,180,92,.22);backdrop-filter:blur(14px);
+  box-shadow:0 18px 40px rgba(0,0,0,.5);
+  opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;z-index:20;
+}
+.caption.show{opacity:1;transform:translate(-50%,0)}
+.caption .cap-tag{
+  display:inline-block;font-size:9.5px;letter-spacing:.14em;color:var(--gold);
+  border:1px solid rgba(229,180,92,.3);padding:1.5px 7px;border-radius:4px;margin-bottom:6px;
+}
+.caption p{margin:0;font-family:var(--serif);font-size:14.5px;line-height:1.65;color:#F0EDE6}
+
+/* 控制条 */
+.controlbar{
+  height:54px;display:flex;align-items:center;gap:12px;padding:0 18px;
+  border-top:1px solid var(--line);background:rgba(8,9,12,.72);backdrop-filter:blur(16px);z-index:18;
+}
+.play{
+  width:38px;height:38px;border-radius:50%;border:none;cursor:pointer;flex:0 0 auto;
+  background:linear-gradient(150deg,#F1C880,#D19C3E);color:#231a06;font-size:14px;display:grid;place-items:center;
+  box-shadow:0 6px 18px rgba(229,180,92,.3), inset 0 1px 0 rgba(255,255,255,.5);transition:.18s;
+}
+.play:hover{transform:scale(1.06)}
+.play.attn{animation:attnPulse 2.2s ease-in-out infinite}
+@keyframes attnPulse{0%,100%{box-shadow:0 6px 18px rgba(229,180,92,.3),0 0 0 0 rgba(229,180,92,.45)}50%{box-shadow:0 6px 22px rgba(229,180,92,.45),0 0 0 9px rgba(229,180,92,0)}}
+.play:active{transform:scale(.97)}
+.timeline{flex:1;height:20px;position:relative;display:flex;align-items:center;cursor:pointer}
+.timeline .track{position:absolute;left:0;right:0;height:3px;border-radius:3px;background:rgba(255,255,255,.1)}
+.timeline .fill{position:absolute;left:0;height:3px;border-radius:3px;background:linear-gradient(90deg,#D9A64C,#F3D493);width:0;transition:width .2s linear}
+.timeline .marks{position:absolute;inset:0}
+.timeline .mk{
+  position:absolute;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;
+  background:#3C3F48;border:1px solid rgba(255,255,255,.18);transition:.2s;cursor:pointer;
+}
+.timeline .mk:hover{transform:scale(1.6);background:var(--gold)}
+.timeline .mk.on{background:var(--gold);box-shadow:0 0 8px rgba(229,180,92,.8);border-color:transparent}
+.time{font-family:var(--mono);font-size:10.5px;color:var(--muted);min-width:78px;text-align:right}
+.speed{display:flex;gap:3px}
+.speed button{
+  border:1px solid var(--line);background:transparent;color:var(--muted);font-size:10px;font-family:var(--mono);
+  height:22px;padding:0 6px;border-radius:5px;cursor:pointer;
+}
+.speed button.on{color:var(--gold);border-color:rgba(229,180,92,.4);background:rgba(229,180,92,.1)}
+
+/* 任务下达条 */
+.commandbar{padding:10px 18px 14px;background:rgba(8,9,12,.9);border-top:1px solid rgba(255,255,255,.05)}
+.quick{display:flex;gap:6px;margin-bottom:9px;flex-wrap:wrap}
+.quick button{
+  border:1px dashed rgba(255,255,255,.16);background:transparent;color:var(--sub);font-size:10.5px;
+  padding:4px 9px;border-radius:14px;cursor:pointer;font-family:var(--ui);transition:.18s;
+}
+.quick button:hover{color:var(--gold);border-color:rgba(229,180,92,.45);border-style:solid;background:rgba(229,180,92,.07)}
+.cmd{
+  display:flex;align-items:center;gap:9px;height:42px;padding:0 6px 0 14px;border-radius:11px;
+  border:1px solid var(--line);background:rgba(255,255,255,.045);transition:.2s;
+}
+.cmd:focus-within{border-color:rgba(229,180,92,.45);background:rgba(255,255,255,.06);box-shadow:0 0 0 3px rgba(229,180,92,.07)}
+.cmd .spark{color:var(--gold);font-size:13px;opacity:.85}
+.cmd input{
+  flex:1;background:transparent;border:none;outline:none;color:var(--txt);font-size:12.5px;font-family:var(--ui);
+}
+.cmd input::placeholder{color:#5A5E68}
+.cmd button{
+  height:32px;padding:0 16px;border-radius:8px;border:none;cursor:pointer;font-size:12px;font-weight:600;
+  background:linear-gradient(150deg,#EFC478,#D19C3E);color:#221905;font-family:var(--ui);
+}
+.cmd button:hover{filter:brightness(1.06)}
+
+/* ---------------- 右栏 ---------------- */
+.panel{grid-area:panel;border-left:1px solid var(--line);display:flex;flex-direction:column;min-width:0;background:rgba(0,0,0,.2)}
+.tabs{display:flex;padding:10px 12px 0;gap:4px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.tabs button{
+  flex:1;height:32px;border:none;background:transparent;color:var(--muted);font-size:11.5px;cursor:pointer;
+  font-family:var(--ui);border-radius:7px 7px 0 0;position:relative;transition:.18s;
+}
+.tabs button:hover{color:var(--txt)}
+.tabs button.on{color:var(--gold);background:rgba(229,180,92,.07)}
+.tabs button.on::after{content:"";position:absolute;left:12%;right:12%;bottom:-1px;height:2px;background:var(--gold);border-radius:2px}
+.tab-body{flex:1;overflow-y:auto;padding:14px 12px 24px}
+[hidden]{display:none !important}
+
+.script-sum{display:flex;gap:8px;margin-bottom:12px}
+.sum-cell{flex:1;border:1px solid var(--line);border-radius:9px;padding:8px 9px;background:var(--panel)}
+.sum-cell b{display:block;font-family:var(--mono);font-size:15px;color:var(--gold);font-weight:500}
+.sum-cell span{font-size:9.5px;color:var(--muted)}
+
+.logbox{
+  font-family:var(--mono);font-size:10px;line-height:1.75;color:#7E838F;
+  border:1px solid var(--line);border-radius:9px;background:rgba(0,0,0,.35);padding:9px 10px;
+  max-height:132px;overflow-y:auto;margin-bottom:14px;
+}
+.logbox div{white-space:pre-wrap}
+.logbox .k{color:var(--teal)}
+.logbox .v{color:var(--gold)}
+.logbox .w{color:#D98A84}
+
+.sec-h{display:flex;align-items:center;justify-content:space-between;font-size:10px;letter-spacing:.14em;color:var(--muted);margin:4px 0 9px}
+.sec-h .line{flex:1;height:1px;background:var(--line);margin-left:10px}
+
+/* 阶段一：模型先读懂文档的结构化解析 */
+.analysis-box{border:1px solid rgba(95,208,192,.24);border-radius:10px;background:rgba(95,208,192,.045);
+  padding:0 11px;margin-bottom:12px;overflow:hidden}
+.analysis-box>summary{cursor:pointer;list-style:none;padding:9px 0;font-size:10.5px;letter-spacing:.06em;color:var(--teal);
+  display:flex;align-items:center;gap:7px}
+.analysis-box>summary::-webkit-details-marker{display:none}
+.analysis-box>summary .arrow{font-size:9px;opacity:.7;transition:.18s}
+.analysis-box[open]>summary .arrow{transform:rotate(90deg)}
+.analysis-box .ab-body{padding:2px 0 11px;font-size:10.5px;line-height:1.7;color:var(--sub);
+  max-height:260px;overflow-y:auto}
+.analysis-box .core{color:var(--txt);font-size:11px;line-height:1.7;margin:2px 0 9px}
+.analysis-box .core b{color:var(--gold);font-weight:500}
+.analysis-box .grp{margin-bottom:8px}
+.analysis-box .grp-t{font-size:9.5px;letter-spacing:.1em;color:#6E7C86;margin-bottom:4px}
+.analysis-box .node{padding:3px 0;border-left:2px solid rgba(95,208,192,.3);padding-left:8px;margin-bottom:3px}
+.analysis-box .node em{font-style:normal;color:var(--teal);font-family:var(--mono);font-size:9px;margin-right:6px}
+.analysis-box .anchor{padding:3px 0;font-size:10px;color:var(--sub)}
+.analysis-box .anchor .ph{color:var(--gold);font-family:var(--mono)}
+.analysis-box .anchor .kd{font-size:9px;color:#6E7C86;margin-left:6px}
+.analysis-box .anchor .sg{display:block;color:#7E838F;font-size:9.5px;padding-left:2px}
+
+.scene{
+  border:1px solid var(--line);border-radius:10px;padding:10px 11px;margin-bottom:7px;cursor:pointer;
+  transition:.18s;background:var(--panel);position:relative;overflow:hidden;
+}
+.scene:hover{border-color:var(--line2);background:rgba(255,255,255,.055)}
+.scene.on{border-color:rgba(229,180,92,.5);background:rgba(229,180,92,.075)}
+.scene.on::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--gold)}
+.scene-top{display:flex;align-items:center;gap:7px;margin-bottom:5px}
+.scene-no{font-family:var(--mono);font-size:9.5px;color:var(--muted);width:16px}
+.scene-tag{font-size:9.5px;padding:1.5px 6px;border-radius:4px;background:rgba(229,180,92,.13);color:var(--gold);border:1px solid rgba(229,180,92,.2)}
+.scene-tag.t2{background:rgba(95,208,192,.11);color:var(--teal);border-color:rgba(95,208,192,.22)}
+.scene-tag.t3{background:rgba(217,68,60,.13);color:#E88A83;border-color:rgba(217,68,60,.28)}
+.scene-skill{margin-left:auto;font-size:9.5px;color:var(--sub);font-family:var(--mono);display:flex;align-items:center;gap:4px}
+.scene-skill i{width:4px;height:4px;border-radius:50%;background:var(--teal);display:block}
+.scene-txt{
+  font-family:var(--serif);font-size:12px;line-height:1.55;color:#C9C7C1;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.scene-why{margin-top:6px;font-size:9.5px;color:#63676F;line-height:1.55;display:none}
+.scene.on .scene-why{display:block}
+
+.editor{border:1px solid rgba(229,180,92,.24);border-radius:11px;background:rgba(229,180,92,.045);padding:12px;margin-top:12px}
+.editor h4{margin:0 0 10px;font-size:11.5px;font-weight:600;color:var(--gold);display:flex;justify-content:space-between;align-items:center}
+.editor h4 span{font-weight:400;font-size:9.5px;color:var(--muted)}
+.fld{display:flex;align-items:center;gap:9px;margin-bottom:9px;font-size:10.5px;color:var(--sub)}
+.fld label{width:44px;flex:0 0 auto;color:var(--muted)}
+.fld select,.fld input[type=range]{
+  flex:1;height:24px;background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:6px;
+  color:var(--txt);font-size:10.5px;font-family:var(--ui);padding:0 6px;outline:none;
+}
+.fld input[type=range]{padding:0;height:20px;accent-color:#D9A64C;background:transparent;border:none}
+.fld .val{width:38px;text-align:right;font-family:var(--mono);font-size:9.5px;color:var(--gold)}
+.editor .row{display:flex;gap:6px;margin-top:10px}
+.editor .row button{
+  flex:1;height:28px;border-radius:7px;border:1px solid var(--line);background:rgba(255,255,255,.05);
+  color:var(--sub);font-size:10.5px;cursor:pointer;font-family:var(--ui);
+}
+.editor .row button:hover{color:var(--txt);border-color:var(--line2)}
+.editor .row button.pri{background:rgba(229,180,92,.16);border-color:rgba(229,180,92,.4);color:var(--gold)}
+
+.skill-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.skill{
+  border:1px solid var(--line);border-radius:9px;padding:9px;background:var(--panel);cursor:pointer;
+  transition:.18s;position:relative;overflow:hidden;
+}
+.skill:hover{border-color:rgba(229,180,92,.42);background:rgba(229,180,92,.06);transform:translateY(-1px)}
+.skill .sname{font-size:11px;font-weight:600;margin-bottom:2px;display:flex;align-items:center;justify-content:space-between}
+.skill .sname i{font-style:normal;font-size:8.5px;color:var(--muted);font-family:var(--mono)}
+.skill .sdemo{
+  font-family:var(--serif);font-size:13px;color:#CFCDC7;height:30px;display:flex;align-items:center;justify-content:center;
+  margin:4px 0 4px;letter-spacing:.06em;border-radius:5px;
+  background:linear-gradient(180deg,rgba(247,243,233,.055),rgba(247,243,233,.018));
+  border:1px solid rgba(255,255,255,.045);overflow:hidden;
+}
+.sstat{font-size:13px;letter-spacing:.12em;color:var(--c,#CFCDC7);opacity:.92}
+.skill .sdesc{font-size:9px;color:#63676F;line-height:1.5}
+.skill:hover .sdemo span{animation-play-state:paused}
+
+pre.code{
+  font-family:var(--mono);font-size:10px;line-height:1.75;color:#A9B1BE;background:rgba(0,0,0,.4);
+  border:1px solid var(--line);border-radius:9px;padding:10px;overflow-x:auto;margin:10px 0 0;white-space:pre;
+}
+pre.code .tk{color:var(--gold)}
+pre.code .ts{color:var(--teal)}
+.xmlbox{max-height:300px;overflow:auto}
+
+.exp-actions{display:flex;flex-direction:column;gap:7px;margin-top:12px}
+.exp-actions button{
+  height:36px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.05);
+  color:var(--txt);font-size:11.5px;cursor:pointer;font-family:var(--ui);display:flex;align-items:center;justify-content:center;gap:7px;
+}
+.exp-actions button:hover{background:rgba(255,255,255,.09);border-color:var(--line2)}
+.exp-actions button.pri{background:linear-gradient(150deg,#EFC478,#D19C3E);color:#221905;border:none;font-weight:600}
+
+.mini-table{width:100%;border-collapse:collapse;font-size:10px;margin-top:8px}
+.mini-table th,.mini-table td{text-align:left;padding:5px 6px;border-bottom:1px solid rgba(255,255,255,.06);vertical-align:top;line-height:1.5}
+.mini-table th{color:var(--muted);font-weight:500;font-size:9.5px}
+.mini-table td:first-child{color:var(--gold);white-space:nowrap}
+.mini-table td{color:var(--sub)}
+
+/* ---------------- 特效层 ---------------- */
+.fx-canvas{position:fixed;inset:0;pointer-events:none;z-index:60}
+.toast{
+  position:fixed;left:50%;top:74px;transform:translate(-50%,-8px);z-index:80;
+  padding:9px 16px;border-radius:9px;background:rgba(20,22,28,.96);border:1px solid var(--line2);
+  color:var(--txt);font-size:11.5px;opacity:0;transition:.25s;pointer-events:none;
+  box-shadow:0 14px 34px rgba(0,0,0,.5);max-width:70%;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------------- 剧场模式 ---------------- */
+body.theater .app{grid-template-columns:minmax(0,1fr);grid-template-areas:/top/ "main"}
+body.theater .rail,body.theater .panel{display:none}
+body.theater .stage-wrap{padding-top:26px}
+body.theater .paper{min-height:0}
+
+/* ---------------- 特效关键帧 ---------------- */
+.fx-target{position:relative;display:inline;border-radius:2px}
+.char{display:inline-block;white-space:pre;text-indent:0;will-change:transform,opacity}
+
+/* 标题揭示 */
+.fx-reveal{animation:revealIn var(--fx-dur,1200ms) cubic-bezier(.16,.9,.24,1) both;position:relative}
+@keyframes revealIn{
+  0%{opacity:0;transform:translateY(18px) scale(.985);letter-spacing:.5em;filter:blur(6px)}
+  60%{opacity:1;filter:blur(0)}
+  100%{opacity:1;transform:none;letter-spacing:inherit;filter:blur(0)}
+}
+.fx-reveal::after{
+  content:"";position:absolute;left:0;right:0;bottom:-6px;height:2px;
+  background:linear-gradient(90deg,transparent,#C0392B,transparent);
+  transform:scaleX(0);transform-origin:left;animation:lineGrow var(--fx-dur,1200ms) ease-out .35s both;
+}
+@keyframes lineGrow{to{transform:scaleX(1)}}
+
+/* 上浮 */
+.fx-slide{animation:slideUp var(--fx-dur,900ms) cubic-bezier(.16,.9,.24,1) both;display:inline}
+@keyframes slideUp{0%{opacity:0;transform:translateY(16px)}100%{opacity:1;transform:none}}
+
+/* 逐字立体旋转 */
+.fx-rotate3d .char{
+  transform-origin:50% 88%;
+  animation:charRotate var(--fx-dur,1200ms) cubic-bezier(.2,.9,.18,1) both;
+  animation-delay:calc(var(--i) * 34ms);
+}
+@keyframes charRotate{
+  0%{opacity:0;transform:rotateX(-96deg) translateY(10px) scale(.9);color:#C0392B}
+  55%{opacity:1;color:#C0392B;text-shadow:0 4px 14px rgba(192,57,43,.35)}
+  100%{opacity:1;transform:none;color:inherit;text-shadow:none}
+}
+
+/* 警示闪烁 */
+.fx-blink{color:#C0392B;font-weight:700;animation:blinkFx var(--fx-dur,1500ms) steps(1,end) 3;display:inline}
+@keyframes blinkFx{
+  0%,42%{opacity:1;text-shadow:0 0 10px rgba(192,57,43,.55)}
+  43%,62%{opacity:.16;text-shadow:none}
+  63%,100%{opacity:1;text-shadow:0 0 14px rgba(192,57,43,.7)}
+}
+
+/* 荧光呼吸 */
+.fx-glow{color:#8A6A16;animation:glowFx var(--fx-dur,1800ms) ease-in-out 2;display:inline}
+@keyframes glowFx{
+  0%,100%{text-shadow:0 0 0 rgba(229,180,92,0)}
+  50%{text-shadow:0 0 12px rgba(229,180,92,.95),0 0 26px rgba(229,180,92,.45);color:#B4881F}
+}
+
+/* 逐字打印 */
+.fx-typewriter .char{opacity:0;animation:typeIn 1ms linear forwards;animation-delay:calc(var(--i) * 42ms)}
+@keyframes typeIn{to{opacity:1}}
+.fx-typewriter::after{
+  content:"";display:inline-block;width:1px;height:1em;background:#3A3B42;vertical-align:-.14em;
+  margin-left:2px;animation:caret .7s steps(1) infinite;
+}
+@keyframes caret{50%{opacity:0}}
+
+/* 光束扫描 */
+.fx-scan{
+  display:inline;background-image:linear-gradient(100deg,transparent 25%,rgba(255,246,222,.95) 46%,rgba(229,180,92,.75) 52%,transparent 72%);
+  background-size:280% 100%;background-repeat:no-repeat;background-position:120% 0;
+  animation:scanSweep var(--fx-dur,1400ms) cubic-bezier(.4,0,.3,1) 2;
+  -webkit-box-decoration-break:clone;box-decoration-break:clone;
+}
+@keyframes scanSweep{0%{background-position:130% 0}100%{background-position:-40% 0}}
+
+/* 荧光划线 */
+.fx-marker{
+  display:inline;
+  background-image:linear-gradient(transparent 58%,rgba(240,196,88,.62) 58%,rgba(240,196,88,.62) 92%,transparent 92%);
+  background-repeat:no-repeat;background-size:0% 100%;
+  animation:markerDraw var(--fx-dur,900ms) cubic-bezier(.3,.9,.2,1) .1s forwards;
+  -webkit-box-decoration-break:clone;box-decoration-break:clone;
+}
+@keyframes markerDraw{to{background-size:100% 100%}}
+
+/* 印章落定 */
+.fx-stamp{
+  display:inline-block;color:#B23A31;font-weight:700;letter-spacing:.14em;transform-origin:50% 50%;
+  text-shadow:0 0 1px rgba(192,57,43,.5);
+  animation:stampIn 560ms cubic-bezier(.2,1.5,.45,1) both;
+}
+@keyframes stampIn{
+  0%{opacity:0;transform:rotate(-3deg) scale(2.3);filter:blur(4px)}
+  70%{opacity:1;filter:blur(0)}
+  85%{transform:rotate(-3deg) scale(.96)}
+  100%{opacity:1;transform:rotate(-3deg) scale(1)}
+}
+
+/* 波浪起伏 */
+.fx-wave .char{animation:waveFx var(--fx-dur,1200ms) ease-in-out infinite;animation-delay:calc(var(--i) * 55ms);display:inline-block}
+@keyframes waveFx{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+
+/* 故障闪断 */
+.fx-glitch{display:inline;animation:glitchShift 140ms steps(2) 6;position:relative}
+@keyframes glitchShift{
+  0%{transform:translate(0);text-shadow:1.5px 0 rgba(217,68,60,.85),-1.5px 0 rgba(95,208,192,.7)}
+  25%{transform:translate(-1.5px,.5px)}
+  50%{transform:translate(1.5px,-.5px);clip-path:inset(18% 0 24% 0)}
+  75%{transform:translate(-.5px,0)}
+  100%{transform:none;clip-path:none;text-shadow:none}
+}
+
+/* 震动告警 */
+.fx-shake{display:inline;color:#B33A33;font-weight:700;animation:shakeFx var(--fx-dur,900ms) cubic-bezier(.36,.07,.19,.97) both}
+@keyframes shakeFx{
+  0%,100%{transform:translateX(0)}
+  10%,50%,90%{transform:translateX(-2.5px)}
+  30%,70%{transform:translateX(2.5px)}
+  40%{transform:translateX(-1.2px)}
+}
+
+/* 色散重影 */
+.fx-chroma{display:inline;animation:chromaFx var(--fx-dur,1300ms) ease-out 2}
+@keyframes chromaFx{
+  0%,100%{text-shadow:none}
+  35%{text-shadow:-2px 0 rgba(217,68,60,.8),2px 0 rgba(95,208,192,.75);letter-spacing:.06em}
+  60%{text-shadow:-1px 0 rgba(217,68,60,.4),1px 0 rgba(95,208,192,.4)}
+}
+
+/* 聚光 */
+.fx-spotlight{display:inline;color:#1B1C22;animation:spotFx var(--fx-dur,1600ms) ease-in-out 2}
+@keyframes spotFx{
+  0%,100%{box-shadow:none}
+  50%{box-shadow:0 0 0 6px rgba(229,180,92,.28),0 0 30px rgba(229,180,92,.5)}
+}
+
+/* 段落焦点环 */
+.fx-para.is-active::before{
+  content:"";position:absolute;left:-18px;right:-18px;top:-8px;bottom:-8px;border-radius:6px;
+  background:radial-gradient(120% 100% at 0% 50%,rgba(229,180,92,.11),transparent 55%);
+  pointer-events:none;animation:focusIn .5s ease both;
+}
+@keyframes focusIn{from{opacity:0}to{opacity:1}}
+
+.num{display:inline-block;text-indent:0;font-family:var(--mono);font-weight:600;color:#8A6A16;letter-spacing:0}
+
+@media (max-width:1200px){
+  .app{grid-template-columns:232px minmax(0,1fr) 340px}
+  .paper{padding:44px 42px 50px}
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ================= 顶栏 ================= -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">戏</span>
+      <div><b>OFD 阅读器</b><i>IMMERSIVE OFD AGENT</i></div>
+    </div>
+    <div class="top-doc">
+      <span class="dot"></span>
+      <b id="docTitle">未载入文档</b>
+      <span>·</span><span id="docStat">0 段 · 0 字</span>
+      <span>·</span><span id="topMode">表演模式</span>
+    </div>
+    <div class="top-actions">
+      <button class="tbtn" id="btnVoice"><span class="ic">♪</span>配音</button>
+      <button class="tbtn" id="btnAmbient"><span class="ic">◍</span>氛围音</button>
+      <button class="tbtn" id="btnTheater"><span class="ic">◱</span>剧场</button>
+      <button class="tbtn accent" id="btnModel"><span class="ic">⚙</span>AI 服务</button>
+      <a class="tbtn" href="/admin" style="text-decoration:none"><span class="ic">✎</span>提示词管理</a>
+    </div>
+  </header>
+
+  <!-- ================= 左栏 ================= -->
+  <aside class="rail">
+    <section class="card">
+      <div class="card-head card-h"><span>载入文档</span><em id="docState">未载入</em></div>
+      <textarea class="doc-input" id="docInput" placeholder="粘贴真实文档正文（每行一段，第一行作标题）…"></textarea>
+      <div class="doc-actions">
+        <button class="pri" id="btnLoadDoc">开始编排（调用模型）</button>
+        <button id="btnClearDoc">清空</button>
+      </div>
+      <p class="hint" id="docHint">示例数据已移除。页面启动为空，只有你载入的正文会发给后台，剧本完全由模型生成。</p>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><span>智能体流水线</span><em id="pipeState">待命</em></div>
+      <ul class="agents" id="agentList"></ul>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><span>阅读角色</span></div>
+      <div class="roles" id="roleSwitch">
+        <button data-role="leader">决策者</button>
+        <button data-role="officer" class="on">承办人</button>
+        <button data-role="public">公众</button>
+      </div>
+      <p class="hint" id="roleHint">承办人视角：优先标注任务清单、时限与报送要求。</p>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><span>渲染能力协商</span><em id="capState">全能力</em></div>
+      <div class="caps" id="capSwitch"></div>
+      <p class="hint" id="capHint">能力在编排前裁剪技能，不是运行时丢弃；点选后下一次编排生效。</p>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><span>技能封装</span><em id="skillCount">16</em></div>
+      <p class="hint" style="margin:0">
+        每个特效都是一个独立 Skill：<code style="color:var(--gold);font-family:var(--mono);font-size:9.5px">id / 匹配标签 / 参数 / 渲染器</code>。
+        智能体只负责「选哪个、给什么参数」，不写死动画。
+      </p>
+    </section>
+
+    <div class="rail-foot">
+      正文由你提供 · 剧本由后台模型生成：<br>
+      文档正文 → 要素标签 → 剧本 XML → 动态加载。
+    </div>
+  </aside>
+
+  <!-- ================= 舞台 ================= -->
+  <main class="main">
+    <div class="stage-wrap" id="stageWrap">
+      <div class="stage" id="stage">
+        <div class="paper">
+          <article class="doc" id="doc"></article>
+        </div>
+      </div>
+    </div>
+
+    <div class="caption" id="caption">
+      <span class="cap-tag" id="capTag">关键数据</span>
+      <p id="capText"></p>
+    </div>
+
+    <div class="controlbar">
+      <button class="play" id="btnPlay">▶</button>
+      <div class="timeline" id="timeline">
+        <div class="track"></div>
+        <div class="fill" id="tlFill"></div>
+        <div class="marks" id="tlMarks"></div>
+      </div>
+      <span class="time" id="timeTxt">00:00 / 00:00</span>
+      <div class="speed" id="speedBox">
+        <button data-speed="0.75">0.75×</button>
+        <button data-speed="1" class="on">1×</button>
+        <button data-speed="1.5">1.5×</button>
+      </div>
+    </div>
+
+    <div class="commandbar">
+      <div class="quick" id="quickChips">
+        <button data-cmd="更炫一点">更炫一点</button>
+        <button data-cmd="克制一些">克制一些</button>
+        <button data-cmd="重新编排">重新编排</button>
+        <button data-cmd="给关键数据加数字滚动">数字滚动</button>
+        <button data-cmd="把风险和追责部分做成警报">风险警报</button>
+        <button data-cmd="导出剧本">导出剧本</button>
+      </div>
+      <div class="cmd">
+        <span class="spark">✦</span>
+        <input id="cmdInput" placeholder="用一句话下达表演任务：例如「把这份通知编成一段有节奏的汇报，重点突出时限」" />
+        <button id="btnSend">编排</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ================= 右栏 ================= -->
+  <aside class="panel">
+    <div class="tabs">
+      <button data-tab="script" class="on">表演剧本</button>
+      <button data-tab="skills">技能库</button>
+      <button data-tab="export">导出 · 原理</button>
+    </div>
+    <div class="tab-body">
+
+      <div id="tab-script">
+        <div class="script-sum">
+          <div class="sum-cell"><b id="sumScenes">0</b><span>幕 / SCENES</span></div>
+          <div class="sum-cell"><b id="sumDur">0s</b><span>预估时长</span></div>
+          <div class="sum-cell"><b id="sumSkills">0</b><span>调用技能</span></div>
+        </div>
+        <div class="logbox" id="agentLog"><div style="color:#555A64">// 文档已就绪。点「开始编排」后才会调用模型。</div></div>
+        <details class="analysis-box" id="analysisBox" hidden>
+          <summary><span class="arrow">▶</span>阶段一 · 模型对文档的理解（先读懂再编排）</summary>
+          <div class="ab-body" id="analysisBody"></div>
+        </details>
+        <div class="sec-h"><span>剧本序列</span><span class="line"></span></div>
+        <div id="sceneList"></div>
+        <div id="sceneEditor"></div>
+      </div>
+
+      <div id="tab-skills" hidden>
+        <div class="sec-h"><span>SKILL REGISTRY · 点击套用到选中段落</span><span class="line"></span></div>
+        <div class="skill-grid" id="skillGrid"></div>
+        <div class="sec-h" style="margin-top:16px"><span>SKILL 描述文件</span><span class="line"></span></div>
+        <pre class="code" id="skillJson"></pre>
+      </div>
+
+      <div id="tab-export" hidden>
+        <div class="sec-h"><span>场景 XML · 与专利字段对齐</span><span class="line"></span></div>
+        <pre class="code xmlbox" id="xmlPreview"></pre>
+        <div class="exp-actions">
+          <button class="pri" id="btnExport">下载表演场景 XML</button>
+          <button id="btnCopy">复制剧本 JSON</button>
+          <button id="btnShare">生成分享链接（模拟）</button>
+        </div>
+        <div class="sec-h" style="margin-top:20px"><span>模块映射</span><span class="line"></span></div>
+        <table class="mini-table">
+          <tr><th>专利模块</th><th>本 Demo 实现</th></tr>
+          <tr><td>文书分类</td><td>标题/文种识别，输出「行政通知」</td></tr>
+          <tr><td>要素标签</td><td>正则+结构特征抽 7 类要素（数据/时限/主体/风险/任务/目标/结论）</td></tr>
+          <tr><td>标签表演</td><td>标签 → Skill 的匹配规则 + 强度档位</td></tr>
+          <tr><td>剧情编排</td><td>生成有序剧本：段落定位 / 效果 / 参数 / 时长</td></tr>
+          <tr><td>场景 XML</td><td>page / paragraph / text / effect / params</td></tr>
+          <tr><td>动态加载</td><td>按剧本时序触发 + 进度轴跳转</td></tr>
+          <tr><td>交互调整</td><td>选中段落换 Skill、滑杆调参、自然语言微调</td></tr>
+        </table>
+        <p class="hint" style="margin-top:12px">
+          本方案为产品设计参考，具体实施请结合公司合规与法务要求确认。
+        </p>
+      </div>
+
+    </div>
+  </aside>
+</div>
+
+<canvas class="fx-canvas" id="fxCanvas"></canvas>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   OFD 阅读器 Demo
+   1. 技能注册表（Skill 封装层）
+   2. 版式文档模型（模拟 OFD 页）
+   3. 智能体编排（离线规则引擎 / 可切换大模型）
+   4. 播放引擎（时序 + 特效渲染器）
+   5. 交互（选中段落、滑杆调参、自然语言微调、导出）
+   ============================================================ */
+(function () {
+  'use strict';
+
+  /* ---------------------------------------------------------
+     一、技能注册表
+     每个 skill = { id, name, cat, level, desc, tags, params, render }
+     level: text 整段 / char 逐字 / num 数字
+     --------------------------------------------------------- */
+  const SKILLS = [
+    { id:'reveal',     name:'标题揭示', cat:'入场', level:'text', desc:'上浮 + 字距收拢 + 红线生长', tags:['标题','开场','结论'] },
+    { id:'slide',      name:'上浮入场', cat:'入场', level:'text', desc:'轻上浮淡入，最克制的基础入场', tags:['背景','正文'] },
+    { id:'rotate3d',   name:'立体旋转', cat:'强调', level:'char', desc:'逐字沿 X 轴翻转，适合主体、专名', tags:['责任主体','专名','机构'] },
+    { id:'blink',      name:'警示闪烁', cat:'警示', level:'text', desc:'两段式明暗闪烁，抓时限与红线', tags:['时间节点','红线','禁止'] },
+    { id:'glow',       name:'荧光呼吸', cat:'强调', level:'text', desc:'金光呼吸，适合目标、指标', tags:['目标','指标','成效'] },
+    { id:'typewriter', name:'逐字打印', cat:'入场', level:'char', desc:'打字机效果 + 光标，适合主送与引语', tags:['对象','引语'] },
+    { id:'scan',       name:'光束扫描', cat:'强调', level:'text', desc:'高光带掠过，引导视线快速扫读', tags:['条件','数据'] },
+    { id:'marker',     name:'荧光划线', cat:'强调', level:'text', desc:'荧光笔从左至右划出，适合关键名词', tags:['任务','要求','名词'] },
+    { id:'countup',    name:'数字滚动', cat:'数据', level:'num', desc:'数字从 0 滚到目标值，强化数据记忆', tags:['关键数据','指标'] },
+    { id:'decode',     name:'乱码解译', cat:'解密', level:'char', desc:'字符先乱码再定型，制造「被破解」感', tags:['风险','依据','隐秘'] },
+    { id:'stamp',      name:'印章落定', cat:'收束', level:'text', desc:'印章盖章落定 + 粒子扩散，收尾用', tags:['落款','签发','结论'] },
+    { id:'wave',       name:'波浪起伏', cat:'强调', level:'char', desc:'逐字正弦起伏，节奏感强', tags:['口号','要求'] },
+    { id:'glitch',     name:'故障闪断', cat:'警示', level:'text', desc:'色差与裁切抖动，表现异常与隐患', tags:['风险','隐患','异常'] },
+    { id:'shake',      name:'震动告警', cat:'警示', level:'text', desc:'横向抖动 + 红色描边，最强告警', tags:['追责','处罚','严禁'] },
+    { id:'spotlight',  name:'聚光聚焦', cat:'聚焦', level:'text', desc:'压下其余段落，只留一处光', tags:['重点','结论'] },
+    { id:'chroma',     name:'色散重影', cat:'强调', level:'text', desc:'RGB 分离抖动，赛博感强调', tags:['数据','对比'] }
+  ];
+  const SKILL_MAP = Object.fromEntries(SKILLS.map(s => [s.id, s]));
+  const CHAR_SKILLS = new Set(['rotate3d', 'typewriter', 'wave', 'decode']);
+
+  /* ---------------------------------------------------------
+     二、文档正文（由用户载入；无任何内置示例数据）
+     --------------------------------------------------------- */
+  // 每行一段：按原文特征识别标题/文号/主送/小标题/条目/落款/日期，不注入任何内容。
+  function parseDoc(text) {
+    const lines = String(text || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    let titleTaken = false;
+    return lines.map((t, i) => {
+      let k = 'body';
+      if (i === 0 && t.length <= 24 && /(文件|公文)$/.test(t)) k = 'redhead';
+      else if (/〔\d{4}〕\s*\d+\s*号/.test(t) || /^第\s*\d+\s*号$/.test(t)) return { k: 'docno', l: t, r: '' };
+      else if (!titleTaken && i <= 4 && /(通知|通报|决定|意见|报告|请示|函|命令|纪要)$/.test(t) && t.length >= 6) { k = 'title'; titleTaken = true; }
+      else if (/^[一二三四五六七八九十]+[、.]/.test(t)) k = 'h2';
+      else if (/^（[一二三四五六七八九十]+）/.test(t)) k = 'item';
+      else if (i === lines.length - 1 && /^\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日$/.test(t)) k = 'date';
+      else if (i === lines.length - 2 && t.length <= 24 && !/[。，；：]$/.test(t)) k = 'sign';
+      else if (i < 5 && /[:：]$/.test(t)) k = 'addr';
+      else if (i === 0) k = 'title';
+      return { k, t };
+    });
+  }
+  let BLOCKS = [];   // 当前文档；样例仅作输入演示，剧本一律来自后台模型
+
+  // 示例文档（只作为输入样例，供直接预览效果）。剧本绝不内置，启动后向后台模型请求。
+  const SAMPLE_DOC = [
+    '临江市生态环境局文件',
+    '临环发〔2026〕27 号',
+    '关于开展全市饮用水水源地安全隐患大排查专项行动的通知',
+    '各区县环保分局、各供水单位、市直有关部门：',
+    '为切实保障城乡居民饮水安全，坚决防范水源地污染事件，经市政府同意，决定在全市范围内开展饮用水水源地安全隐患大排查专项行动。现将有关事项通知如下。',
+    '一、总体目标',
+    '坚持源头管控、闭环整治、责任到人原则，2026 年 9 月 30 日前完成全市 17 处集中式饮用水水源地隐患排查，重大隐患整改率必须达到 100%，一般隐患整改率达到 96% 以上。',
+    '二、排查范围',
+    '（一）青山水库一级保护区：重点核查取水口上游 5 公里内的排污口、畜禽养殖和农业面源污染，建立一源一档。',
+    '（二）白鹭湖水源地：重点排查网箱养殖、围垦种植和旅游活动，湖区内禁止新增任何经营性设施。',
+    '（三）地下水型水源地：核查周边 35 眼机井的密封性与水质，对管龄超过 20 年的管网优先安排检测。',
+    '三、重点任务',
+    '（一）水质监测：每周一、周四各采样一次，浑浊度、氨氮、总磷指标异常须在 2 小时内上报市环境监测站。',
+    '（二）视频值守：监控盲区每日人工巡检不少于 3 次，发现漂浮物、死鱼等现象立即打捞并留样送检。',
+    '（三）应急联动：一旦检出指标超标，立即启动备用水源切换，同步通报卫健与供水部门，严禁迟报瞒报。',
+    '四、时间安排',
+    '（一）自查阶段：2026 年 7 月 15 日前，各单位完成辖区水源地自查并形成问题清单。',
+    '（二）督查阶段：2026 年 8 月 1 日至 9 月 15 日，市局组织交叉检查，对整改不到位的挂牌督办。',
+    '（三）验收阶段：2026 年 9 月 30 日前完成复核验收，未通过验收的区县在全市通报批评。',
+    '五、职责分工',
+    '市生态环境局负责统筹调度与数据归集；市住建局负责供水管网技术指导；各区政府为排查整治第一责任主体，主要负责同志亲自抓、负总责。',
+    '六、工作要求',
+    '各单位须严格落实日调度、周通报机制，排查数据每周五 17:00 前报送市水源地保护办公室。对排查走过场、整改不到位、瞒报漏报的，依法依规严肃追责问责。',
+    '临江市生态环境局',
+    '2026 年 6 月 12 日'
+  ].join('\n');
+
+  const sealSvg = (name) => `
+  <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+    <defs><path id="sealArc" d="M60,14 a46,46 0 1,1 -0.1,0" fill="none"/></defs>
+    <circle cx="60" cy="60" r="52" fill="none" stroke="#C0392B" stroke-width="3.2" opacity=".85"/>
+    <circle cx="60" cy="60" r="45" fill="none" stroke="#C0392B" stroke-width="1" opacity=".55"/>
+    <text font-size="8.4" fill="#C0392B" letter-spacing="1.6" font-family="Songti SC,SimSun,serif">
+      <textPath href="#sealArc" startOffset="2%">${esc(name || '文档专用章')}</textPath>
+    </text>
+    <polygon points="60,38 64.2,50.6 77.5,50.9 67,58.9 70.9,71.6 60,63.9 49.1,71.6 53,58.9 42.5,50.9 55.8,50.6"
+      fill="#C0392B" opacity=".9"/>
+    <text x="60" y="88" text-anchor="middle" font-size="7.6" fill="#C0392B" font-family="Songti SC,SimSun,serif" letter-spacing="1.2">专用章</text>
+  </svg>`;
+
+  const state = {
+    role: 'officer',
+    scenes: [],
+    cursor: -1,
+    playing: false,
+    runId: 0,
+    speed: 1,
+    total: 0,
+    t0: 0,
+    raf: 0,
+    voice: false,
+    ambient: false,
+    selected: -1,
+    // 编排与模型调用都在后台（xiyue-agent）。浏览器这一侧不持有任何密钥，
+    // base 留空表示同源；用 file:// 直接打开时才回落到本机服务地址。
+    svc: {
+      base: location.protocol === 'file:' ? 'http://127.0.0.1:8099' : '',
+      available: false,
+      engine: 'auto',
+      provider: 'off',
+      model: '',
+      skills: 0,
+      capSchema: null,
+      capabilities: null,
+      capProfile: 'full'
+    }
+  };
+
+  const apiUrl = path => state.svc.base + path;
+
+  /* ---------------------------------------------------------
+     三、工具函数
+     --------------------------------------------------------- */
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const pad = n => String(n).padStart(2, '0');
+
+  let toastTimer;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  /* ---------------------------------------------------------
+     四、渲染版式文档
+     --------------------------------------------------------- */
+  function renderDoc() {
+    const doc = $('#doc');
+    if (!BLOCKS.length) {
+      doc.innerHTML = '<div class="paper-empty"><div><b>没有载入文档</b>在左侧粘贴正文并点「载入并编排」<br>页面不会展示任何预置内容</div></div>';
+      return;
+    }
+    doc.innerHTML = BLOCKS.map((b, i) => {
+      switch (b.k) {
+        case 'redhead': return `<div class="redhead fx-para" data-idx="${i}">${esc(b.t)}</div><div class="redline"></div>`;
+        case 'docno':   return `<div class="docno fx-para" data-idx="${i}"><span>${esc(b.l)}</span><span>${esc(b.r)}</span></div>`;
+        case 'title':   return `<h1 class="fx-para" data-idx="${i}">${esc(b.t)}</h1>`;
+        case 'addr':    return `<p class="addr fx-para" data-idx="${i}">${esc(b.t)}</p>`;
+        case 'h2':      return `<p class="h2 fx-para" data-idx="${i}">${esc(b.t)}</p>`;
+        case 'item':    return `<p class="item fx-para" data-idx="${i}">${esc(b.t)}</p>`;
+        case 'sign':    return `<div class="sign-wrap" style="position:relative"><div class="seal" id="seal">${sealSvg(b.t)}</div><p class="sign fx-para" data-idx="${i}">${esc(b.t)}</p></div>`;
+        case 'date':    return `<p class="sign date fx-para" data-idx="${i}" style="margin-top:0">${esc(b.t)}</p>`;
+        default:        return `<p class="fx-para" data-idx="${i}">${esc(b.t)}</p>`;
+      }
+    }).join('');
+    $$('.fx-para', doc).forEach(el => { el.dataset.raw = el.innerHTML; });
+  }
+
+  function blockText(i) { return BLOCKS[i] ? BLOCKS[i].t || BLOCKS[i].l || '' : ''; }
+
+  function paraEl(i) { return $(`.fx-para[data-idx="${i}"]`); }
+
+  function clearFx(el) {
+    if (!el) return;
+    if (el.dataset.raw != null) el.innerHTML = el.dataset.raw;
+    el.classList.remove('is-active');
+    Array.from(el.classList).forEach(c => { if (c.startsWith('fx-') && c !== 'fx-para') el.classList.remove(c); });
+    el.style.removeProperty('--fx-dur');
+  }
+
+  function clearAllFx() {
+    $$('.fx-para').forEach(clearFx);
+    $('#stage').classList.remove('performing');
+    const seal = $('#seal'); if (seal) seal.classList.remove('show');
+  }
+
+  /* 把段落中的目标文本包成 fx-target；失败则退回整段 */
+  function wrapTarget(p, target) {
+    if (!target) return p;
+    const raw = p.dataset.raw != null ? p.innerHTML : p.innerHTML;
+    const text = p.textContent;
+    const at = text.indexOf(target);
+    if (at < 0) return p;
+    p.innerHTML =
+      esc(text.slice(0, at)) +
+      '<span class="fx-target">' + esc(target) + '</span>' +
+      esc(text.slice(at + target.length));
+    return $('.fx-target', p) || p;
+  }
+
+  /* 逐字拆分（保留空格宽度） */
+  function splitChars(host, stagger) {
+    const text = host.textContent;
+    host.textContent = '';
+    const frag = document.createDocumentFragment();
+    Array.from(text).forEach((ch, i) => {
+      const s = document.createElement('span');
+      s.className = 'char';
+      s.textContent = ch === ' ' ? '\u00A0' : ch;
+      s.style.setProperty('--i', i);
+      s.style.animationDelay = Math.round(i * stagger) + 'ms';
+      frag.appendChild(s);
+    });
+    host.appendChild(frag);
+    return $$('.char', host);
+  }
+
+  /* 数字滚动 */
+  function animateNumbers(host, dur) {
+    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (/\d/.test(walker.currentNode.nodeValue)) nodes.push(walker.currentNode);
+    }
+    nodes.forEach(node => {
+      const txt = node.nodeValue;
+      const m = txt.match(/(\d+(?:\.\d+)?)/);
+      if (!m) return;
+      const target = parseFloat(m[1]);
+      const dec = (m[1].split('.')[1] || '').length;
+      const start = performance.now();
+      const span = document.createElement('span');
+      span.className = 'num';
+      const before = document.createTextNode(txt.slice(0, m.index));
+      const after = document.createTextNode(txt.slice(m.index + m[1].length));
+      span.textContent = '0';
+      node.parentNode.insertBefore(before, node);
+      node.parentNode.insertBefore(span, node);
+      node.parentNode.insertBefore(after, node);
+      node.parentNode.removeChild(node);
+      const step = now => {
+        const t = Math.min(1, (now - start) / dur);
+        const e = 1 - Math.pow(1 - t, 3);
+        span.textContent = (target * e).toFixed(dec);
+        if (t < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  /* 乱码解译 */
+  function decodeText(host, dur) {
+    const pool = '░▒▓▚▞◇◆◈※§¶＃＊＠％＆';
+    const chars = $$('.char', host);
+    if (!chars.length) return;
+    const t0 = performance.now();
+    const timer = setInterval(() => {
+      const t = (performance.now() - t0) / dur;
+      chars.forEach((c, i) => {
+        if (t > (i / chars.length) * 0.9) return;
+        c.textContent = pool[Math.floor(Math.random() * pool.length)];
+      });
+      if (t >= 1) {
+        clearInterval(timer);
+        chars.forEach((c, i) => { c.textContent = c.dataset.final || c.textContent; });
+      }
+    }, 45);
+    chars.forEach(c => { c.dataset.final = c.textContent; });
+  }
+
+  /* ---------------------------------------------------------
+     五、文档要素抽取（离线规则引擎，模拟垂直模型）
+     --------------------------------------------------------- */
+  const ELEMENT_RULES = [
+    { key:'数据', re:/\d[\d.,]*\s*(?:万)?(?:%|公里|年|个月|天|次|人|项|个|小时)/g },
+    { key:'时限', re:/\d{2,4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*前)?|每周[一二三四五六日]\s*\d{1,2}:\d{2}|\d+\s*个月内/g },
+    { key:'主体', re:/市[城市运行管理住房和城乡建设]{2,10}局?|各区政府|主要负责同志|第一责任人/g },
+    { key:'风险', re:/隐患|风险|严禁|追责|问责|瞒报|漏报|事故|堵塞|泄漏/g },
+    { key:'任务', re:/重点排查|建立|核查|报送|落实|开展|完成/g }
+  ];
+
+  function analyzeDoc() {
+    const full = BLOCKS.map(b => b.t || '').join('\n');
+    const hit = {};
+    ELEMENT_RULES.forEach(r => {
+      const m = full.match(r.re) || [];
+      hit[r.key] = Array.from(new Set(m));
+    });
+    const type = /通知|通报|决定|意见|报告|请示|函/.test(BLOCKS[0] ? BLOCKS[0].t : '') ? '行政文书' : '通用文书';
+    const counts = {
+      段落: BLOCKS.length,
+      数据: hit['数据'].length,
+      时限: hit['时限'].length,
+      主体: hit['主体'].length,
+      风险: hit['风险'].length
+    };
+    return { type, hit, counts, full };
+  }
+
+  /* ---------------------------------------------------------
+     六、剧本编排（仅后台生成，前端不再有写死剧本）
+     --------------------------------------------------------- */
+
+  /* 时间轴重算 */
+  function recomputeTimeline() {
+    let acc = 0;
+    state.scenes.forEach(s => {
+      s._start = acc;
+      acc += (s.dur + (s.hold || 0)) / state.speed;
+    });
+    state.total = acc;
+  }
+
+  /* ---------------------------------------------------------
+     七、智能体流水线
+     --------------------------------------------------------- */
+  const AGENTS = [
+    { id:'file',  name:'文件管理智能体',   task:'双层 OFD 识别' },
+    { id:'cls',   name:'文书分类智能体',   task:'文种判定' },
+    { id:'sem',   name:'语义分析智能体',   task:'要素抽取' },
+    { id:'label', name:'标签生成智能体',   task:'标签确认' },
+    { id:'role',  name:'角色标注智能体',   task:'角色优先级' },
+    { id:'perf',  name:'标签表演智能体',   task:'效果匹配' },
+    { id:'plan',  name:'剧情编排智能体',   task:'生成剧本' }
+  ];
+
+  function renderAgents() {
+    $('#agentList').innerHTML = AGENTS.map(a =>
+      `<li data-agent="${a.id}"><span class="lig"></span><span class="nm">${a.name}</span><span class="st">${a.task}</span></li>`
+    ).join('');
+  }
+  function setAgent(id, st, label) {
+    const li = $(`[data-agent="${id}"]`);
+    if (!li) return;
+    li.classList.remove('run', 'done');
+    if (st) li.classList.add(st);
+    if (label) $('.st', li).textContent = label;
+  }
+
+  function logLine(html) {
+    const box = $('#agentLog');
+    const d = document.createElement('div');
+    d.innerHTML = html;
+    box.appendChild(d);
+    box.scrollTop = box.scrollHeight;
+  }
+  function clearLog() { $('#agentLog').innerHTML = ''; }
+
+  // 阶段一语义解析：把模型「先读懂了什么」显式呈现出来
+  function renderAnalysis(a) {
+    const box = $('#analysisBox'), body = $('#analysisBody');
+    if (!box || !body) return;
+    if (!a || !a.anchors || !a.anchors.length) { box.hidden = true; return; }
+    const esc2 = esc;
+    const core = a.coreMessage ? '<div class="core"><b>核心结论：</b>' + esc2(a.coreMessage) + '</div>' : '';
+    const head = (a.headline ? '<div class="grp"><div class="grp-t">真标题</div><div class="node">' + esc2(a.headline) + '</div></div>' : '')
+      + (a.addressee ? '<div class="grp"><div class="grp-t">主送</div>' + esc2(a.addressee) + '</div>' : '');
+    const structure = (a.structure || []).map(s =>
+      '<div class="node"><em>[' + s.paragraph + '] ' + esc2(s.role || '') + '</em>'
+      + esc2(s.heading) + '：' + esc2(s.gist) + '</div>').join('');
+    const anchors = (a.anchors || []).map(x =>
+      '<div class="anchor"><span class="ph">' + esc2(x.phrase) + '</span>'
+      + '<span class="kd">' + esc2(x.kind || '') + ' · 第' + x.paragraph + '段</span>'
+      + '<span class="sg">' + esc2(x.significance || '') + '</span></div>').join('');
+    body.innerHTML = core + head
+      + '<div class="grp"><div class="grp-t">章节脉络（' + (a.structure || []).length + ' 节）</div>' + (structure || '—') + '</div>'
+      + '<div class="grp"><div class="grp-t">局部文字锚点（' + (a.anchors || []).length + ' 处，剧本 target 从这里取）</div>' + anchors + '</div>';
+    box.hidden = false;
+    box.open = true;
+  }
+
+  /* ---------------------------------------------------------
+     八、编排主流程
+     --------------------------------------------------------- */
+  async function orchestrate(opts) {
+    opts = opts || {};
+    stopPlay(true);
+    const run = ++state.runId;
+    state.scenes = [];
+    state.cursor = -1;
+    clearAllFx();
+    renderScenes();
+    updateSums();
+    clearLog();
+    const analysisBox = $('#analysisBox'); if (analysisBox) analysisBox.hidden = true;
+    $('#pipeState').textContent = '运行中';
+
+    // 没有真实文档就不编排：宁可空着，也不拿假数据糊弄
+    if (!BLOCKS.length) {
+      $('#pipeState').textContent = '待命';
+      logLine('<span class="w">! 还没有载入文档。请在左侧粘贴正文后点「载入并编排」。</span>');
+      toast('请先载入文档正文');
+      return;
+    }
+
+    const an = analyzeDoc();
+    const steps = [
+      ['file',  180, `文本载入 <span class="v">${BLOCKS.length}</span> 段 · <span class="v">${an.full.length}</span> 字`],
+      ['cls',   180, `文种判定 <span class="v">${an.type}</span> · 由后台模型复核`],
+      ['sem',   220, `要素抽取 <span class="v">${an.counts.数据}</span> 项数据 / <span class="v">${an.counts.时限}</span> 项时限 / <span class="v">${an.counts.主体}</span> 项主体 / <span class="v">${an.counts.风险}</span> 项风险`],
+      ['label', 200, `标签生成 关键数据=<span class="v">${an.hit['数据'].join('、') || '—'}</span>`],
+      ['role',  180, `角色标注 阅读者=<span class="v">${roleName(state.role)}</span> → 重排关注优先级`],
+      ['perf',  200, `效果匹配 从 <span class="v">16</span> 个 Skill 中匹配命中项，按标签给强度档`],
+      ['plan',  200, `剧本合成 等待后台模型返回剧本与场景 XML`]
+    ];
+
+    for (const [id, ms, msg] of steps) {
+      if (run !== state.runId) return;
+      setAgent(id, 'run', 'running');
+      await sleep(ms);
+      if (run !== state.runId) return;
+      setAgent(id, 'done', 'ok');
+    }
+
+    let backend = null;
+    logLine('<span class="k">\u2192</span> 请求后台编排 <span class="v">' + esc((state.svc.base || '') + '/api/analyze') + '</span> \u2026');
+    try {
+      backend = await aiAnalyze();
+    } catch (e) {
+      $('#pipeState').textContent = '编排失败';
+      logLine('<span class="w">! 后台编排失败：' + esc(e.message) + '。未生成剧本（不再回退任何本地假数据）。</span>');
+      toast('后台编排失败，未生成剧本');
+      return;
+    }
+    if (run !== state.runId) return;
+
+    const neg = backend.meta && backend.meta.negotiation;
+    if (neg) {
+      const allowed = (neg.allowed || []).length;
+      const drops = (neg.drops || []).length;
+      $('#capHint').textContent = '本次可演技能 ' + allowed + ' 种，裁掉 ' + drops + ' 处（编排前裁剪）';
+    }
+
+    const scenes = (backend.scenes || []).map(s => ({
+      id: s.id, p: s.p, tag: s.tag, skill: s.skill,
+      target: s.target || null, text: s.text || blockText(s.p),
+      why: s.why || '', intensity: +s.intensity || 1,
+      dur: +s.dur || 1200, hold: +s.hold || 500
+    }));
+    const source = backend.engine || 'rule';
+
+    const counts = backend.analysis && backend.analysis.counts;
+    if (counts) {
+      logLine('<span class="k">\u00b7</span> 后台识别 <span class="v">' + esc(backend.analysis.docType) + '</span> \u00b7 数据 '
+        + counts['数据'] + ' / 时限 ' + counts['时限'] + ' / 主体 ' + counts['主体'] + ' / 风险 ' + counts['风险']);
+    }
+    (backend.fixes || []).slice(0, 4).forEach(f =>
+      logLine('<span class="k">\u00b7</span> 守护层修正 ' + esc(f.kind) + '：' + esc(f.detail)));
+    if ((backend.fixes || []).length > 4) logLine('<span class="k">\u00b7</span> 另有 ' + (backend.fixes.length - 4) + ' 处修正');
+    (backend.rejected || []).slice(0, 3).forEach(r =>
+      logLine('<span class="w">\u00b7 退回 ' + esc(r.reason) + (r.skill ? '（' + esc(r.skill) + '）' : '') + '</span>'));
+
+    if (!scenes.length) {
+      $('#pipeState').textContent = '编排失败';
+      logLine('<span class="w">! 后台未返回任何场次，未生成剧本。</span>');
+      toast('后台未返回剧本');
+      return;
+    }
+
+    renderAnalysis(backend.meta && backend.meta.analysis);
+    const semantic = backend.meta && backend.meta.analysis;
+    if (semantic) logLine('<span class="k">·</span> 阶段一解析完成：标题「' + esc(semantic.headline || '') + '」· '
+      + (semantic.structure || []).length + ' 节脉络 · ' + (semantic.anchors || []).length + ' 处局部锚点');
+
+    state.scenes = scenes;
+    state.cursor = -1;
+    recomputeTimeline();
+    renderScenes();
+    renderMarks();
+    updateSums();
+    // 剧本与 XML 只认后台返回的那一份；后台没给 XML 就留空，不用前端模板伪造。
+    state.xml = backend.xml || '';
+    const box = $('#xmlPreview');
+    if (box) box.textContent = state.xml || '// 后台未返回场景 XML';
+
+    $('#pipeState').textContent = '就绪';
+    const srcName = source === 'llm-tools' ? '模型 · 工具调用'
+      : source === 'llm-json' ? '模型 · JSON 协议'
+      : source === 'rule' ? '后台规则导演' : source;
+    logLine(`<span class="k">✓</span> 剧本完成：${scenes.length} 幕 / ${(state.total/1000).toFixed(1)}s · 来源 <span class="v">${srcName}</span>`);
+
+    if (opts.autoplay) playFrom(0);
+    else toast(`已生成 ${scenes.length} 幕表演剧本，点播放开始`);
+  }
+
+  const roleName = r => ({ leader: '决策者', officer: '承办人', public: '公众' }[r] || '承办人');
+
+  /* ---------------------------------------------------------
+     九、播放引擎
+     --------------------------------------------------------- */
+  function fmt(ms) {
+    const s = Math.floor(ms / 1000);
+    return pad(Math.floor(s / 60)) + ':' + pad(s % 60);
+  }
+
+  function setPlayIcon(playing) {
+    $('#btnPlay').textContent = playing ? '❙❙' : '▶';
+    $('#btnPlay').classList.toggle('attn', !playing);
+  }
+
+  function stopPlay(silent) {
+    state.runId++;
+    state.playing = false;
+    state.timers && state.timers.forEach(t => clearTimeout(t));
+    state.timers = [];
+    cancelAnimationFrame(state.raf);
+    setPlayIcon(false);
+    if (!silent) { $('#caption').classList.remove('show'); if (window.speechSynthesis) speechSynthesis.cancel(); }
+  }
+
+  async function playFrom(startIdx) {
+    if (!state.scenes.length) { orchestrate({ autoplay: true }); return; }
+    stopPlay(true);
+    const runId = ++state.runId;
+    state.timers = [];
+    state.playing = true;
+    setPlayIcon(true);
+    recomputeTimeline();
+    const startAt = state.scenes[startIdx] ? state.scenes[startIdx]._start : 0;
+    state.t0 = performance.now() - startAt;
+    tick();
+    $('#caption').classList.add('show');
+
+    for (let i = startIdx; i < state.scenes.length; i++) {
+      if (runId !== state.runId || !state.playing) return;
+      state.cursor = i;
+      highlightScene(i);
+      const len = (state.scenes[i].dur + (state.scenes[i].hold || 0)) / state.speed;
+      await runScene(state.scenes[i], runId, len);
+      if (runId !== state.runId) return;
+    }
+    finishPlay();
+  }
+
+  function runScene(s, runId, len) {
+    return new Promise(resolve => {
+      const p = paraEl(s.p);
+      clearAllFx(false);
+      const stage = $('#stage');
+      stage.classList.add('performing');
+      if (p) {
+        p.classList.add('is-active');
+        p.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      applyFx(p, s);
+      setMood(s);
+      showCaption(s);
+      if (state.voice) speak(s.text || blockText(s.p));
+      const timer = setTimeout(resolve, len);
+      state.timers.push(timer);
+    });
+  }
+
+  function finishPlay() {
+    state.playing = false;
+    state.runId++;
+    setPlayIcon(false);
+    $('#tlFill').style.width = '100%';
+    $('#timeTxt').textContent = fmt(state.total) + ' / ' + fmt(state.total);
+    setTimeout(() => { if (!state.playing) $('#caption').classList.remove('show'); }, 1600);
+    toast('表演结束 · 可点任意一幕重演');
+  }
+
+  function tick() {
+    if (!state.playing) return;
+    const el = Math.min(performance.now() - state.t0, state.total);
+    $('#tlFill').style.width = (state.total ? (el / state.total) * 100 : 0) + '%';
+    $('#timeTxt').textContent = fmt(el) + ' / ' + fmt(state.total);
+    state.raf = requestAnimationFrame(tick);
+  }
+
+  /* ---------------------------------------------------------
+     十、特效渲染
+     --------------------------------------------------------- */
+  function clearAllFx(clearStage) {
+    $$('.fx-para').forEach(clearFx);
+    if (clearStage !== false) {
+      $('#stage').classList.remove('performing');
+      setMood(null);
+    }
+    const seal = $('#seal'); if (seal && clearStage !== false) seal.classList.remove('show');
+  }
+
+  /* 整页色调：一幕一种场记色，对应专利的「页面表演」 */
+  function setMood(s) {
+    const st = $('#stage');
+    st.classList.remove('mood-open', 'mood-alert', 'mood-focus', 'mood-seal');
+    if (!s) return;
+    if (/^(shake|glitch)$/.test(s.skill)) st.classList.add('mood-alert');
+    else if (s.skill === 'stamp') st.classList.add('mood-seal');
+    else if (s.skill === 'spotlight') st.classList.add('mood-focus');
+    else if (s.skill === 'reveal') st.classList.add('mood-open');
+  }
+
+  function applyFx(p, s) {
+    if (!p) return;
+    const skillId = SKILL_MAP[s.skill] ? s.skill : 'slide';
+    const k = s.intensity || 1;
+    const dur = Math.max(280, Math.round(s.dur / state.speed));
+    p.style.setProperty('--fx-dur', dur + 'ms');
+
+    const host = s.target ? wrapTarget(p, s.target) : p;
+    host.style.setProperty('--fx-dur', dur + 'ms');
+    host.classList.add('fx-' + skillId);
+
+    if (CHAR_SKILLS.has(skillId)) { p.classList.add('fx-char'); splitChars(host, 34 * k); }
+    if (skillId === 'countup') animateNumbers(host, dur);
+    if (skillId === 'decode') decodeText(host, dur);
+    if (skillId === 'stamp') {
+      const seal = $('#seal');
+      const r = host.getBoundingClientRect();
+      setTimeout(() => {
+        if (seal) seal.classList.add('show');
+        burst(r.left + r.width * 0.7, r.top + r.height * 0.6, '#C0392B', 34);
+      }, 240 / state.speed);
+    }
+    if (skillId === 'shake' || skillId === 'glitch') {
+      const r = host.getBoundingClientRect();
+      burst(r.left + r.width / 2, r.top + r.height / 2, '#D9443C', 16);
+    }
+  }
+
+  /* 单幕试演 */
+  function auditionScene(i) {
+    stopPlay(true);
+    const s = state.scenes[i];
+    if (!s) return;
+    clearAllFx();
+    const p = paraEl(s.p);
+    $('#stage').classList.add('performing');
+    if (p) { p.classList.add('is-active'); p.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    applyFx(p, s);
+    setMood(s);
+    showCaption(s);
+    state.cursor = i;
+    highlightScene(i);
+  }
+
+  let capTimer;
+  function showCaption(s) {
+    clearTimeout(capTimer);
+    $('#capTag').textContent = s.tag || '表演';
+    $('#capText').textContent = s.text || blockText(s.p);
+    $('#caption').classList.add('show');
+    capTimer = setTimeout(() => { if (!state.playing) $('#caption').classList.remove('show'); }, (s.dur + (s.hold || 0)) / state.speed + 400);
+  }
+
+  function highlightScene(i) {
+    $$('#sceneList .scene').forEach((el, idx) => el.classList.toggle('on', idx === i));
+    $$('#tlMarks .mk').forEach((el, idx) => el.classList.toggle('on', idx === i));
+    const cur = $$('#sceneList .scene')[i];
+    if (cur && state.playing) {
+      const box = cur.parentElement.parentElement;
+      const top = cur.offsetTop - 120;
+      if (Math.abs(box.scrollTop - top) > 160) box.scrollTo({ top, behavior: 'smooth' });
+    }
+  }
+
+  /* ---------------------------------------------------------
+     十一、面板渲染
+     --------------------------------------------------------- */
+  function renderScenes() {
+    const box = $('#sceneList');
+    if (!state.scenes.length) {
+      box.innerHTML = '<p class="hint" style="margin:0">还没有剧本。先在左侧粘贴真实文档并点「载入并编排」。</p>';
+      return;
+    }
+    box.innerHTML = state.scenes.map((s, i) => {
+      const cls = /风险|红线|警示/.test(s.tag) ? ' t3' : (/数据|指标|时限/.test(s.tag) ? ' t2' : '');
+      const nm = SKILL_MAP[s.skill] ? SKILL_MAP[s.skill].name : s.skill;
+      return `<div class="scene${i === state.cursor ? ' on' : ''}" data-i="${i}">
+        <div class="scene-top">
+          <span class="scene-no">${pad(i + 1)}</span>
+          <span class="scene-tag${cls}">${esc(s.tag || '表演')}</span>
+          <span class="scene-skill"><i></i>${esc(nm)}</span>
+        </div>
+        <div class="scene-txt">${esc(s.text || blockText(s.p))}</div>
+        <div class="scene-why">${esc(s.why || '')}</div>
+      </div>`;
+    }).join('');
+    $$('#sceneList .scene').forEach(el => {
+      el.onclick = () => selectScene(+el.dataset.i, true);
+    });
+  }
+
+  function selectScene(i, preview) {
+    state.cursor = i;
+    state.selected = -1;
+    highlightScene(i);
+    renderEditor(i);
+    if (preview) auditionScene(i);
+    const box = $('#sceneList').parentElement;
+    const el = $$('#sceneList .scene')[i];
+    if (el) box.scrollTo({ top: el.offsetTop - 100, behavior: 'smooth' });
+  }
+
+  function renderEditor(i) {
+    const box = $('#sceneEditor');
+    const s = state.scenes[i];
+    if (!s) { box.innerHTML = ''; return; }
+    const opts = SKILLS.map(k => `<option value="${k.id}"${k.id === s.skill ? ' selected' : ''}>${k.name}</option>`).join('');
+    box.innerHTML = `<div class="editor">
+      <h4>第 ${pad(i + 1)} 幕 · 调参 <span>${esc(blockText(s.p).slice(0, 12))}…</span></h4>
+      <div class="fld"><label>效果</label><select id="edSkill">${opts}</select></div>
+      <div class="fld"><label>强度</label><input type="range" id="edInt" min="0.5" max="2" step="0.05" value="${s.intensity || 1}"><span class="val" id="edIntV">${(s.intensity || 1).toFixed(2)}</span></div>
+      <div class="fld"><label>时长</label><input type="range" id="edDur" min="500" max="3000" step="100" value="${s.dur}"><span class="val" id="edDurV">${s.dur}</span></div>
+      <div class="row">
+        <button class="pri" id="edTest">试演</button>
+        <button id="edDel">删除</button>
+      </div>
+    </div>`;
+
+    $('#edSkill').onchange = e => {
+      s.skill = e.target.value;
+      renderScenes(); highlightScene(i); auditionScene(i);
+    };
+    $('#edInt').oninput = e => {
+      s.intensity = parseFloat(e.target.value);
+      $('#edIntV').textContent = s.intensity.toFixed(2);
+      auditionScene(i);
+    };
+    $('#edDur').oninput = e => {
+      s.dur = +e.target.value;
+      $('#edDurV').textContent = s.dur;
+      recomputeTimeline(); renderMarks(); updateSums(); buildXml();
+    };
+    $('#edTest').onclick = () => auditionScene(i);
+    $('#edDel').onclick = () => {
+      state.scenes.splice(i, 1);
+      state.cursor = Math.min(i, state.scenes.length - 1);
+      recomputeTimeline(); renderScenes(); renderMarks(); updateSums(); buildXml();
+      $('#sceneEditor').innerHTML = '';
+      toast('已删除该幕');
+    };
+  }
+
+  function renderMarks() {
+    const box = $('#tlMarks');
+    box.innerHTML = state.scenes.map((s, i) => {
+      const pct = state.total ? (s._start / state.total) * 100 : 0;
+      return `<span class="mk" data-i="${i}" style="left:${pct}%" title="${esc(s.tag)}"></span>`;
+    }).join('');
+    $$('#tlMarks .mk').forEach(el => {
+      el.onclick = e => { e.stopPropagation(); selectScene(+el.dataset.i, true); };
+    });
+  }
+
+  function updateSums() {
+    $('#sumScenes').textContent = state.scenes.length;
+    $('#sumDur').textContent = state.total ? (state.total/1000).toFixed(1).replace(/\.0$/, '') + 's' : '0s';
+    $('#sumSkills').textContent = new Set(state.scenes.map(s => s.skill)).size;
+    $('#timeTxt').textContent = '00:00 / ' + fmt(state.total);
+    if (!state.playing) $('#tlFill').style.width = '0%';
+  }
+
+  /* ---------------------------------------------------------
+     十二、技能库
+     --------------------------------------------------------- */
+  const CAT_COLOR = {
+    入场:'#C9C7C1', 强调:'#E5B45C', 警示:'#D9443C', 数据:'#5FD0C0',
+    收束:'#D9776E', 聚焦:'#F0C878', 解密:'#8FA3C8'
+  };
+
+  function skillSampleHTML(s, animate) {
+    const txt = s.level === 'char' ? '责任主体' : s.level === 'num' ? '100' : '关键要求';
+    /* 静态态：不动，避免 16 张卡同时播放导致排版抖动 */
+    if (!animate) {
+      return `<span class="sstat" style="--c:${CAT_COLOR[s.cat] || '#CFCDC7'}">${txt}</span>`;
+    }
+    if (s.level === 'char') {
+      const chars = Array.from(txt).map((c, i) =>
+        `<span class="char" style="--i:${i};animation-delay:${i * 30}ms">${c}</span>`).join('');
+      return `<span class="fx-${s.id}" style="--fx-dur:1300ms">${chars}</span>`;
+    }
+    return `<span class="fx-${s.id}" style="--fx-dur:1400ms">${txt}</span>`;
+  }
+
+  function renderSkills() {
+    $('#skillGrid').innerHTML = SKILLS.map(s => `
+      <div class="skill" data-skill="${s.id}">
+        <div class="sname">${s.name}<i>${s.cat}</i></div>
+        <div class="sdemo">${skillSampleHTML(s, false)}</div>
+        <div class="sdesc">${s.desc}</div>
+      </div>`).join('');
+    $$('#skillGrid .skill').forEach(card => {
+      const id = card.dataset.skill;
+      const d = $('.sdemo', card);
+      card.onmouseenter = () => { d.innerHTML = skillSampleHTML(SKILL_MAP[id], true); };
+      card.onmouseleave = () => { d.innerHTML = skillSampleHTML(SKILL_MAP[id], false); };
+      card.onclick = () => applySkillToSelection(id);
+    });
+    $('#skillCount').textContent = SKILLS.length;
+    renderSkillJson(SKILLS[0].id);
+  }
+
+  function renderSkillJson(id) {
+    const s = SKILL_MAP[id];
+    $('#skillJson').innerHTML =
+`{
+  <span class="tk">"skill"</span>: <span class="ts">"${s.id}"</span>,
+  <span class="tk">"name"</span>: <span class="ts">"${s.name}"</span>,
+  <span class="tk">"renderer"</span>: <span class="ts">"${s.level}"</span>,
+  <span class="tk">"matchTags"</span>: [<span class="ts">"${s.tags.join('","')}"</span>],
+  <span class="tk">"params"</span>: {
+    <span class="tk">"intensity"</span>: 1.0,   <span style="color:#5A5F69">// 0.5 ~ 2.0</span>
+    <span class="tk">"duration"</span>: 1200,   <span style="color:#5A5F69">// ms</span>
+    <span class="tk">"stagger"</span>: 34       <span style="color:#5A5F69">// 逐字间隔</span>
+  },
+  <span class="tk">"desc"</span>: <span class="ts">"${s.desc}"</span>
+}`;
+  }
+
+  function applySkillToSelection(id) {
+    /* 优先作用于选中段落；其次作用于当前幕所在段落 */
+    let idx = state.selected;
+    if (idx < 0 && state.cursor >= 0 && state.scenes[state.cursor]) idx = state.scenes[state.cursor].p;
+    if (idx < 0) { toast('先在纸面上点一个段落，再选效果'); return; }
+
+    const cur = state.scenes[state.cursor];
+    if (cur && cur.p === idx) {
+      cur.skill = id;
+      cur.tag = '手动';
+      renderScenes(); highlightScene(state.cursor); auditionScene(state.cursor); buildXml();
+      toast('已把本幕换成「' + SKILL_MAP[id].name + '」');
+    } else {
+      const s = { id: 'm' + Date.now(), p: idx, tag: '手动', skill: id, text: blockText(idx).slice(0, 34) + '…', why: '手动追加：用户指定该段落使用该效果', intensity: 1, dur: 1200, hold: 500 };
+      state.scenes.push(s);
+      state.cursor = state.scenes.length - 1;
+      recomputeTimeline(); renderScenes(); renderMarks(); updateSums(); buildXml();
+      auditionScene(state.cursor);
+      toast('已新增一幕：' + SKILL_MAP[id].name);
+    }
+  }
+
+  /* ---------------------------------------------------------
+     十三、XML / 导出
+     --------------------------------------------------------- */
+  // 剧本一旦被改，后台那份 XML 就过期了：作废它，绝不拿前端模板伪造一份。
+  function invalidateXml() {
+    state.xml = '';
+    const el = $('#xmlPreview');
+    if (el) el.textContent = '// 剧本已改动。点「下载表演场景 XML」由后台重新生成。';
+  }
+  const buildXml = invalidateXml;  // 兼容旧调用点
+
+  async function downloadXml() {
+    if (!BLOCKS.length || !state.scenes.length) { toast('还没有可导出的剧本'); return; }
+    try {
+      const fresh = await callApi('/api/scenes/xml', {
+        docId: state.docId,
+        paragraphs: BLOCKS.map(b => ({ k: b.k, t: b.t || b.l || '' })),
+        role: state.role,
+        scenes: state.scenes
+      }, 15000);
+      if (fresh && fresh.xml) {
+        state.xml = fresh.xml;
+        if ($('#xmlPreview')) $('#xmlPreview').textContent = fresh.xml;
+      } else throw new Error('后台未返回 XML');
+    } catch (e) {
+      toast('导出失败：后台未返回 XML（' + e.message + '）');
+      return;
+    }
+    const blob = new Blob([state.xml], { type: 'application/xml;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (state.docTitle || 'document') + '.perform.xml';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    toast('已导出表演场景 XML');
+  }
+
+  /* ---------------------------------------------------------
+     十四、后台编排服务
+     编排、技能校验、模型调用、密钥全在 xiyue-agent（Python）。
+     浏览器只发「段落 + 角色」，收「剧本 + XML」，不再持有任何 apiKey。
+     --------------------------------------------------------- */
+  function docPayload() {
+    return {
+      docId: state.docId,
+      paragraphs: BLOCKS.map(b => ({ k: b.k, t: b.t || b.l || '' })),
+      role: state.role,
+      engine: state.svc.engine,
+      capabilities: state.svc.capabilities || undefined
+    };
+  }
+
+  async function callApi(path, body, timeoutMs) {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), timeoutMs || 60000);
+    try {
+      const res = await fetch(apiUrl(path), {
+        method: body ? 'POST' : 'GET',
+        signal: ctrl.signal,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+      return data;
+    } finally {
+      clearTimeout(to);
+    }
+  }
+
+  function renderCaps() {
+    const box = $('#capSwitch'); if (!box) return;
+    const fields = state.svc.capSchema && state.svc.capSchema.fields || {};
+    const names = Object.keys(fields);
+    if (!names.length) { box.innerHTML = '<span class="hint">能力清单未加载</span>'; return; }
+    const cpp = state.svc.capSchema.recommendedCppProfile || {};
+    const cur = state.svc.capabilities || Object.fromEntries(names.map(n => [n, true]));
+    let html = '<button class="preset ' + (state.svc.capProfile === 'full' ? 'on' : '') + '" data-cap-set="full">全能力（HTML 验证器）</button>'
+      + '<button class="preset ' + (state.svc.capProfile === 'cpp' ? 'on' : '') + '" data-cap-set="cpp">C++ 只读预览档（推荐）</button>';
+    html += names.map(n => '<button class="' + (cur[n] ? 'on' : '') + '" data-cap="' + n + '" title="' + (fields[n] || '') + '">' + n + '</button>').join('');
+    box.innerHTML = html;
+    $('#capState').textContent = state.svc.capProfile === 'cpp' ? 'C++ 档' : state.svc.capProfile === 'custom' ? '自定义' : '全能力';
+  }
+
+  async function loadCapSchema() {
+    try {
+      state.svc.capSchema = await callApi('/api/skills/capabilities', null, 5000);
+      renderCaps();
+    } catch (e) { $('#capHint').textContent = '能力清单加载失败：' + e.message; }
+  }
+
+  async function refreshService() {
+    try {
+      const h = await callApi('/api/health', null, 4000);
+      state.svc.available = true;
+      state.svc.provider = h.llm ? h.llm.provider : 'off';
+      state.svc.model = (h.llm && h.llm.model) || '';
+      state.svc.skills = h.skills || 0;
+      const on = !!(h.llm && (h.llm.configured || h.llm.mock));
+      $('#btnModel').classList.toggle('on', on);
+      $('#btnModel').innerHTML = '<span class="ic">\u2699</span>' + (on ? 'AI 服务 · 已接模型' : 'AI 服务');
+      return h;
+    } catch (e) {
+      state.svc.available = false;
+      $('#btnModel').classList.remove('on');
+      $('#btnModel').innerHTML = '<span class="ic">\u2699</span>AI 服务 · 未连接';
+      return null;
+    }
+  }
+
+  async function aiAnalyze() {
+    const data = await callApi('/api/analyze', docPayload(), 90000);
+    if (data.xml) state.xml = data.xml;
+    return data;
+  }
+
+  /* 服务状态弹层：只读状态 + 引擎选择，不设任何密钥输入框 */
+  function openServiceDialog() {
+    const old = $('#modelModal');
+    if (old) { old.remove(); return; }
+    const m = document.createElement('div');
+    m.id = 'modelModal';
+    m.style.cssText = 'position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:rgba(4,5,8,.72);backdrop-filter:blur(6px)';
+    const ok = state.svc.available;
+    const line = (k, v, color) => `<div class="fld" style="display:flex;gap:10px;align-items:baseline">
+        <label style="width:56px;color:var(--muted)">${k}</label>
+        <span style="flex:1;font-family:var(--mono);font-size:11px;color:${color || 'var(--txt)'}">${esc(v)}</span></div>`;
+    m.innerHTML = `<div style="width:480px;border:1px solid var(--line2);border-radius:14px;background:#12141A;padding:20px;box-shadow:0 30px 80px rgba(0,0,0,.6)">
+      <h3 style="margin:0 0 4px;font-size:14px">后台编排服务</h3>
+      <p style="margin:0 0 14px;font-size:11px;color:var(--muted);line-height:1.7">
+        剧本由 xiyue-agent 生成：文种识别 → 要素抽取 → 技能匹配 → 工具调用编排 → 守护层校验 → 场景 XML。<br>
+        模型密钥只配在服务端 <code style="color:var(--gold)">.env</code>，浏览器不接触、也不保存。
+      </p>
+      ${line('服务', ok ? '已连接 · ' + (state.svc.base ? state.svc.base.replace(/^https?:\/\//, '') : '同源 /api') : '未连接（回退浏览器内置规则）', ok ? '#8FBF7F' : '#D98A6A')}
+      ${line('模型', ok ? (state.svc.provider === 'off' ? '未启用（规则导演）' : state.svc.provider + ' · ' + (state.svc.model || '默认')) : '—')}
+      ${line('技能库', ok ? state.svc.skills + ' 个（服务端注册表）' : '浏览器内置 16 个')}
+      <div class="fld" style="margin-top:14px;display:flex;gap:8px;align-items:center">
+        <label style="width:56px;color:var(--muted)">引擎</label>
+        <button data-engine="auto" class="eng" style="flex:1;height:30px;border-radius:8px;border:1px solid var(--line);cursor:pointer;font-size:11px">自动（优先模型，失败回退）</button>
+        <button data-engine="rule" class="eng" style="flex:1;height:30px;border-radius:8px;border:1px solid var(--line);cursor:pointer;font-size:11px">本地规则</button>
+      </div>
+      <p style="margin:10px 0 0;font-size:10.5px;color:var(--dim);line-height:1.6">
+        服务端未配置密钥时，「自动」会自动落到规则导演 —— 整条链路仍完整，只是编排由确定性规则完成。
+      </p>
+      <div class="row" style="display:flex;gap:8px;margin-top:16px">
+        <button id="svcReplay" style="flex:1;height:34px;border:none;border-radius:8px;background:linear-gradient(150deg,#EFC478,#D19C3E);color:#221905;font-weight:600;cursor:pointer">重新编排</button>
+        <button id="svcClose" style="width:80px;height:34px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--sub);cursor:pointer">关闭</button>
+      </div>
+    </div>`;
+    document.body.appendChild(m);
+
+    const paint = () => $$('.eng', m).forEach(b => {
+      const on = b.dataset.engine === state.svc.engine;
+      b.style.background = on ? 'rgba(229,180,92,.16)' : 'transparent';
+      b.style.borderColor = on ? 'var(--gold)' : 'var(--line)';
+      b.style.color = on ? 'var(--gold)' : 'var(--sub)';
+    });
+    paint();
+    $$('.eng', m).forEach(b => {
+      b.onclick = () => { state.svc.engine = b.dataset.engine; paint(); };
+    });
+
+    $('#svcClose').onclick = () => m.remove();
+    m.onclick = e => { if (e.target === m) m.remove(); };
+    $('#svcReplay').onclick = () => {
+      m.remove();
+      toast(state.svc.engine === 'rule' ? '按本地规则重新编排…' : '已提交后台编排…');
+      orchestrate({ autoplay: true });
+    };
+  }
+
+  /* ---------------------------------------------------------
+     十五、氛围音 / 配音 / 粒子
+     --------------------------------------------------------- */
+  let actx = null, amb = null;
+
+  function toggleAmbient() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { toast('当前浏览器不支持音频'); return; }
+    if (!actx) actx = new AC();
+    if (actx.state === 'suspended') actx.resume();
+
+    if (amb) {
+      amb.g.gain.cancelScheduledValues(actx.currentTime);
+      amb.g.gain.linearRampToValueAtTime(0.0001, actx.currentTime + 0.7);
+      setTimeout(() => { amb && amb.oscs.forEach(o => { try { o.stop(); } catch (e) {} }); amb = null; }, 800);
+      return;
+    }
+    const g = actx.createGain();
+    g.gain.value = 0.0001;
+    g.connect(actx.destination);
+    const filt = actx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.value = 480;
+    filt.connect(g);
+    const oscs = [55, 82.5, 110.3].map((f, i) => {
+      const o = actx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      o.detune.value = i * 3 - 3;
+      o.connect(filt);
+      o.start();
+      return o;
+    });
+    g.gain.linearRampToValueAtTime(0.03, actx.currentTime + 2.2);
+    amb = { g, oscs };
+  }
+
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(text).replace(/\s+/g, ''));
+      u.lang = 'zh-CN';
+      u.rate = 1.06;
+      u.pitch = 0.94;
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  const cvs = $('#fxCanvas');
+  let ctx2d = null, parts = [], praf = 0;
+  function fitCanvas() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    cvs.width = window.innerWidth * dpr;
+    cvs.height = window.innerHeight * dpr;
+    ctx2d = cvs.getContext('2d');
+    ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function burst(x, y, color, n) {
+    if (!ctx2d) fitCanvas();
+    for (let i = 0; i < (n || 24); i++) {
+      const a = Math.random() * Math.PI * 2, sp = 0.8 + Math.random() * 4.2;
+      parts.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.8,
+        life: 1, size: 0.8 + Math.random() * 2.2, color
+      });
+    }
+    if (!praf) praf = requestAnimationFrame(stepParts);
+  }
+  function stepParts() {
+    ctx2d.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    parts = parts.filter(p => p.life > 0);
+    parts.forEach(p => {
+      p.x += p.vx; p.y += p.vy; p.vy += 0.06; p.vx *= 0.985; p.life -= 0.014;
+      ctx2d.globalAlpha = Math.max(0, p.life);
+      ctx2d.fillStyle = p.color;
+      ctx2d.beginPath();
+      ctx2d.arc(p.x, p.y, p.size * Math.max(.4, p.life), 0, Math.PI * 2);
+      ctx2d.fill();
+    });
+    ctx2d.globalAlpha = 1;
+    praf = parts.length ? requestAnimationFrame(stepParts) : 0;
+    if (!parts.length) ctx2d.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  }
+
+  /* ---------------------------------------------------------
+     十六、自然语言微调
+     --------------------------------------------------------- */
+  const SYN = [
+    [/故障|闪断|乱码|卡顿/, 'glitch'],
+    [/闪烁|闪一下|闪起来/, 'blink'],
+    [/旋转|翻转|转起来/, 'rotate3d'],
+    [/打字|打印|逐字出/, 'typewriter'],
+    [/扫|激光|光带/, 'scan'],
+    [/划线|荧光笔|勾出/, 'marker'],
+    [/数字|滚数/, 'countup'],
+    [/印章|盖章|落款/, 'stamp'],
+    [/波浪|起伏|跳跃|跳一下/, 'wave'],
+    [/震|抖动|告警|警报|预警/, 'shake'],
+    [/聚光|聚焦|突出/, 'spotlight'],
+    [/色散|重影|故障色/, 'chroma'],
+    [/呼吸|发光|金光|金/, 'glow'],
+    [/上浮|淡入|飘/, 'slide'],
+    [/揭示|开场|拉开/, 'reveal'],
+    [/解密|破解/, 'decode']
+  ];
+  const ORD = { '一':1, '二':2, '三':3, '四':4, '五':5, '六':6, '七':7, '八':8, '九':9, '十':10, '十一':11, '十二':12, '十三':13, '十四':14, '十五':15, '十六':16, '十七':17 };
+
+  function matchSkill(t) {
+    for (const [re, id] of SYN) if (re.test(t)) return id;
+    return null;
+  }
+  function matchPara(t) {
+    const m = t.match(/第\s*([一二三四五六七八九十\d]+)\s*(?:段|句|块|行)/);
+    if (m) {
+      const n = ORD[m[1]] || parseInt(m[1], 10);
+      const list = $$('.fx-para');
+      const el = list[n - 1];
+      if (el) return +el.dataset.idx;
+    }
+    if (/标题/.test(t)) return 2;
+    if (/总体目标|目标|指标|数据/.test(t)) return 6;
+    if (/任务|排查/.test(t)) return 8;
+    if (/分工|责任|主体/.test(t)) return 12;
+    if (/风险|追责|红线/.test(t)) return 14;
+    if (/落款|签发|盖章/.test(t)) return 15;
+    return null;
+  }
+
+  function bump(k) {
+    if (!state.scenes.length) { orchestrate({ autoplay: true }); return; }
+    state.scenes.forEach(s => { s.intensity = Math.min(2, Math.max(0.5, (s.intensity || 1) * k)); });
+    renderScenes(); highlightScene(state.cursor);
+    auditionScene(Math.max(0, state.cursor));
+  }
+
+  function handleCommand(raw) {
+    const t = (raw || '').trim();
+    if (!t) return;
+    $('#cmdInput').value = '';
+
+    if (/导出|生成xml|下载/.test(t)) { downloadXml(); return; }
+    if (/重新编排|重排|再来一遍|重新表演/.test(t)) { orchestrate({ autoplay: true }); return; }
+    if (/更炫|炫酷|炸裂|强烈|夸张|加点料/.test(t)) { bump(1.32); toast('整体强度 ↑ · 全部幕次重算参数'); return; }
+    if (/克制|低调|收敛|简单点|不要太/.test(t)) { bump(0.72); toast('整体强度 ↓ · 保留必要强调'); return; }
+    if (/配音/.test(t)) { toggleVoice(); return; }
+    if (/音乐|氛围|bgm/i.test(t)) { toggleAmbientBtn(); return; }
+
+    const skill = matchSkill(t);
+    const pIdx = matchPara(t);
+
+    if (skill && pIdx != null) {
+      const exist = state.scenes.find(s => s.p === pIdx);
+      if (exist) {
+        exist.skill = skill;
+        exist.tag = '手动';
+        exist.why = '自然语言微调：' + t;
+        state.cursor = state.scenes.indexOf(exist);
+        renderScenes(); highlightScene(state.cursor);
+        recomputeTimeline(); renderMarks(); updateSums(); buildXml();
+        auditionScene(state.cursor);
+        toast('第 ' + (pIdx + 1) + ' 段：已换成「' + SKILL_MAP[skill].name + '」');
+      } else {
+        const s = {
+          id: 'c' + Date.now(), p: pIdx, tag: '手动', skill,
+          text: blockText(pIdx).slice(0, 36) + '…',
+          why: '自然语言微调：' + t, intensity: 1, dur: 1300, hold: 500
+        };
+        state.scenes.push(s);
+        state.cursor = state.scenes.length - 1;
+        recomputeTimeline(); renderScenes(); renderMarks(); updateSums(); buildXml();
+        auditionScene(state.cursor);
+        toast('已新增一幕：' + SKILL_MAP[skill].name);
+      }
+      return;
+    }
+
+    if (skill) { applySkillToSelection(skill); return; }
+
+    if (/第\s*[一二三四五六七八九十\d]+\s*(段|句|块)/.test(t) && /改|换|加|做/.test(t)) {
+      toast('知道要改哪一段了，但没识别出效果名 —— 试试「旋转 / 闪烁 / 数字滚动 / 印章」');
+      return;
+    }
+
+    if (state.svc.available) {
+      toast('已交给后台重排…');
+      orchestrate({ autoplay: true });
+      return;
+    }
+    toast('后台未连接：本地只认内置指令（更炫 / 克制 / 第三段闪烁 / 导出剧本）');
+  }
+
+  /* ---------------------------------------------------------
+     十七、UI 绑定
+     --------------------------------------------------------- */
+  function switchTab(name) {
+    $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+    ['script', 'skills', 'export'].forEach(k => { $('#tab-' + k).hidden = (k !== name); });
+  }
+
+  function toggleVoice() {
+    state.voice = !state.voice;
+    $('#btnVoice').classList.toggle('on', state.voice);
+    if (!state.voice && window.speechSynthesis) window.speechSynthesis.cancel();
+    toast(state.voice ? '配音已开 · 由浏览器语音合成朗读字幕' : '配音已关');
+  }
+  function toggleAmbientBtn() {
+    state.ambient = !state.ambient;
+    $('#btnAmbient').classList.toggle('on', state.ambient);
+    toggleAmbient();
+  }
+
+  function bind() {
+    $('#btnPlay').onclick = () => {
+      if (state.playing) { stopPlay(); return; }
+      if (!state.scenes.length) { orchestrate({ autoplay: true }); return; }
+      const from = (state.cursor >= state.scenes.length - 1 || state.cursor < 0) ? 0 : state.cursor;
+      playFrom(from);
+    };
+
+    $('#timeline').onclick = e => {
+      const r = e.currentTarget.getBoundingClientRect();
+      const pct = (e.clientX - r.left) / r.width;
+      if (!state.scenes.length) return;
+      let idx = 0;
+      state.scenes.forEach((s, i) => { if (s._start / state.total <= pct) idx = i; });
+      playFrom(idx);
+    };
+
+    $('#speedBox').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      state.speed = parseFloat(b.dataset.speed);
+      $$('#speedBox button').forEach(x => x.classList.toggle('on', x === b));
+      recomputeTimeline(); renderMarks(); updateSums(); buildXml();
+      toast('速度 ' + b.textContent);
+    };
+
+    $('#roleSwitch').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      state.role = b.dataset.role;
+      $$('#roleSwitch button').forEach(x => x.classList.toggle('on', x === b));
+      $('#roleHint').textContent = {
+        leader: '决策者视角：先给结论与指标，压暗过程细节。',
+        officer: '承办人视角：优先标注任务清单、时限与报送要求。',
+        public: '公众视角：只留影响与风险，弱化内部分工。'
+      }[state.role];
+      orchestrate({ autoplay: true });
+    };
+
+    $('#capSwitch').onclick = e => {
+      const set = e.target.closest('[data-cap-set]');
+      if (set) {
+        if (set.dataset.capSet === 'full') { state.svc.capabilities = null; state.svc.capProfile = 'full'; }
+        else {
+          const p = state.svc.capSchema && state.svc.capSchema.recommendedCppProfile || {};
+          state.svc.capabilities = Object.assign({}, p);
+          state.svc.capProfile = 'cpp';
+        }
+        renderCaps();
+        $('#capHint').textContent = '已切换能力档，下一次「开始编排」按新能力裁剪。';
+        return;
+      }
+      const b = e.target.closest('[data-cap]'); if (!b) return;
+      const names = Object.keys((state.svc.capSchema && state.svc.capSchema.fields) || {});
+      const cur = Object.assign(Object.fromEntries(names.map(n => [n, true])), state.svc.capabilities || {});
+      cur[b.dataset.cap] = !cur[b.dataset.cap];
+      state.svc.capabilities = cur;
+      state.svc.capProfile = 'custom';
+      renderCaps();
+      $('#capHint').textContent = '自定义能力：下一次编排只挑画得出来的技能。';
+    };
+
+    $('#btnVoice').onclick = toggleVoice;
+    $('#btnAmbient').onclick = toggleAmbientBtn;
+    $('#btnTheater').onclick = () => {
+      const on = document.body.classList.toggle('theater');
+      $('#btnTheater').classList.toggle('on', on);
+      $('#topMode').textContent = on ? '剧场模式' : '表演模式';
+      setTimeout(fitCanvas, 60);
+    };
+    $('#btnModel').onclick = openServiceDialog;
+
+    $('#quickChips').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      handleCommand(b.dataset.cmd);
+    };
+    $('#btnSend').onclick = () => handleCommand($('#cmdInput').value);
+    $('#cmdInput').onkeydown = e => { if (e.key === 'Enter') handleCommand($('#cmdInput').value); };
+
+    $$('.tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+    $('#btnExport').onclick = downloadXml;
+    $('#btnCopy').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(state.scenes, null, 2));
+        toast('剧本 JSON 已复制');
+      } catch (e) { toast('复制失败，可手动选中'); }
+    };
+    $('#btnShare').onclick = async () => {
+      const link = 'https://xiyue.demo/p/OFD-2026-37-' + Math.random().toString(36).slice(2, 8);
+      try { await navigator.clipboard.writeText(link); } catch (e) {}
+      toast('分享链接已生成并复制：' + link);
+    };
+
+    /* 点纸面段落 → 选中，右侧换效果 */
+    $('#doc').addEventListener('click', e => {
+      const p = e.target.closest('.fx-para');
+      if (!p) return;
+      const idx = +p.dataset.idx;
+      state.selected = idx;
+      stopPlay(true);
+      clearAllFx(true);
+      $('#stage').classList.add('performing');
+      p.classList.add('is-active');
+      switchTab('skills');
+      renderSkillJson('slide');
+      toast('已选中第 ' + (idx + 1) + ' 段「' + blockText(idx).slice(0, 10) + '…」，点右侧效果套用');
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (e.code === 'Space') { e.preventDefault(); $('#btnPlay').click(); }
+      if (e.key === 'r' || e.key === 'R') { if (state.scenes.length) playFrom(0); }
+      if (e.key === 't' || e.key === 'T') $('#btnTheater').click();
+    });
+
+    window.addEventListener('resize', fitCanvas);
+  }
+
+  /* ---------------------------------------------------------
+     十八、启动
+     --------------------------------------------------------- */
+  /* 载入真实文档：只把用户粘贴的正文放进 BLOCKS，然后走后台编排 */
+  function loadDocument(text) {
+    const blocks = parseDoc(text);
+    if (!blocks.length) { toast('正文为空'); return false; }
+    BLOCKS = blocks;
+    state.docId = 'doc-' + Date.now();
+    const titleBlock = blocks.find(b => b.k === 'title') || blocks[0];
+    state.docTitle = (titleBlock.t || titleBlock.l || '未命名文档').slice(0, 40);
+    state.scenes = [];
+    state.xml = '';
+    invalidateXml();
+    $('#docTitle').textContent = state.docTitle;
+    $('#docStat').textContent = blocks.length + ' 段 · ' + an_length() + ' 字';
+    $('#docState').textContent = '已载入';
+    $('#docHint').textContent = '已载入 ' + blocks.length + ' 段正文，编排完全由后台模型完成。';
+    renderDoc();
+    renderScenes();
+    updateSums();
+    return true;
+
+    function an_length() { return blocks.reduce((n, b) => n + (b.t || '').length, 0); }
+  }
+
+  function clearDocument() {
+    BLOCKS = [];
+    state.docId = '';
+    state.docTitle = '';
+    state.scenes = [];
+    state.xml = '';
+    $('#docInput').value = '';
+    $('#docTitle').textContent = '未载入文档';
+    $('#docStat').textContent = '0 段 · 0 字';
+    $('#docState').textContent = '未载入';
+    $('#docHint').textContent = '粘贴正文后点「载入并编排」。剧本只由后台 DeepSeek 生成，无内置剧本。';
+    $('#agentLog').innerHTML = '<div style="color:#555A64">// 尚未载入文档。先在左侧粘贴正文，再点「载入并编排」。</div>';
+    $('#pipeState').textContent = '待命';
+    const ab = $('#analysisBox'); if (ab) { ab.hidden = true; $('#analysisBody').innerHTML = ''; }
+    renderDoc();
+    renderScenes();
+    renderMarks();
+    updateSums();
+    invalidateXml();
+  }
+
+  function init() {
+    state.docId = '';
+    state.docTitle = '';
+    renderDoc();
+    renderAgents();
+    renderSkills();
+    renderMarks();
+    bind();
+    fitCanvas();
+    clearDocument();
+
+    $('#btnLoadDoc').onclick = () => { if (loadDocument($('#docInput').value)) orchestrate({ autoplay: false }); };
+    $('#btnClearDoc').onclick = clearDocument;
+
+    // 预置示例文档仅作输入演示。启动只载入文档，绝不自动请求模型——
+    // 编排完全由用户主动触发，避免每次刷新页面都烧 token。
+    $('#docInput').value = SAMPLE_DOC;
+    loadDocument(SAMPLE_DOC);
+    $('#docHint').textContent = '示例文档（仅作输入演示）。点下方「开始编排」才会请求 DeepSeek，刷新页面不烧 token。';
+    $('#agentLog').innerHTML = '<div style="color:#555A64">// 文档已就绪。点「开始编排」后才会调用模型（约 5~10 秒）。</div>';
+    $('#pipeState').textContent = '待命';
+
+    refreshService().then(h => {
+      if (h) logLine('<span class="k">·</span> 已连接后台 <span class="v">xiyue-agent ' + esc(h.version || '') + '</span> · 技能库 ' + (h.skills || 0) + ' 个 · 引擎 ' + esc(h.llm && h.llm.configured ? (h.llm.provider + ' / ' + h.llm.model) : '规则导演'));
+    });
+    loadCapSchema();
+  }
+
+  /* 调试出口：控制台可直接 __XY__.play() / __XY__.state.scenes */
+  window.__XY__ = {
+    state, SKILLS, get BLOCKS() { return BLOCKS; }, orchestrate, playFrom, auditionScene,
+    handleCommand, loadDocument, clearDocument, buildXml, refreshService,
+    play: () => ($('#btnPlay').click())
+  };
+
+  init();
+})();
+</script>
+</body>
+</html>

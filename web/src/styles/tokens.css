@@ -1,0 +1,235 @@
+/* 设计令牌：宣纸书房（默认亮）/ 夜场（可切）。
+ *
+ * 为什么默认改成亮色：这是一份公文被"读"的场景，不是影院。
+ * 长时间读正文，浅底深字比暗底亮字省眼睛；纸本来就该比环境亮一档。
+ *   底 #E9E4DA（暖米灰） → 面 #F5F1E8（浅米） → 纸 #FDFBF6（近白暖）
+ * 三层依次提亮，纸才"浮"起来，而不是糊成一片米黄。
+ *
+ * 命名规矩：所有"提亮一档"的旧写法 rgba(255,255,255,.0x) 换成语义变量
+ * --raise-1/2/3；亮底下它们是"加深一档"（rgba(70,54,26,.0x)），
+ * 这样同一份 CSS 在两种主题下都不用改。
+ *
+ * 舞台页（src/stage/stage.css）是剧场，自带暗场 :root，不跟随这个主题 ——
+ * 放映厅本来就该关灯。
+ */
+:root {
+  color-scheme: light;
+
+  /* ---- 底与面，三层要拉开 ---- */
+  --bg: #ded7c7;
+  --bg2: #f3efe5;
+  --bg-soft: #f3efe5;
+  --surface: #fbf8f0;
+  --surface-2: #f4f0e6;
+  --sunken: #ece6d9;
+  --bar: #fbf8f0;
+  --glass: rgba(255, 253, 248, 0.96);
+
+  /* ---- 浮起与分隔（亮底下是加深，不是提亮） ---- */
+  --raise-1: rgba(70, 54, 26, 0.035);
+  --raise-2: rgba(70, 54, 26, 0.062);
+  --raise-3: rgba(70, 54, 26, 0.095);
+  --line: rgba(70, 54, 26, 0.13);
+  --line2: rgba(70, 54, 26, 0.22);
+  --line-strong: rgba(70, 54, 26, 0.22);
+  --hair: rgba(255, 255, 255, 0.72);
+
+  /* ---- 字 ---- */
+  --txt: #23252a;
+  --sub: #54585f;
+  --muted: #6e727a;
+  --dim: #8e929a;
+
+  /* ---- 强调 ---- */
+  --gold: #9c6c1a;
+  --gold2: #c89a44;
+  --gold-soft: rgba(156, 108, 26, 0.1);
+  --gold-line: rgba(156, 108, 26, 0.3);
+  --red: #ae352c;
+  --teal: #237f72;
+  --green: #3f8b56;
+  --blue: #3f6fa8;
+
+  /* ---- 纸 ---- */
+  --paper: #fffefb;
+  --ink: #22232a;
+
+  /* ---- 阴影：暖黑，不用纯黑（纯黑落在米色上会发灰发脏） ---- */
+  /* 三段式：贴边 1px 的接触影 + 中景柔影 + 远景扩散，纸才像"放"在台面上，
+     而不是一张贴图。只有一段大模糊时，纸和背景会糊在一起。 */
+  --shadow: 0 2px 4px rgba(72, 56, 28, 0.08), 0 14px 30px -12px rgba(72, 56, 28, 0.24);
+  --shadow-1: 0 1px 2px rgba(72, 56, 28, 0.07), 0 10px 24px -12px rgba(72, 56, 28, 0.2);
+  --shadow-2: 0 1px 2px rgba(72, 56, 28, 0.1), 0 10px 22px -10px rgba(72, 56, 28, 0.24),
+    0 44px 90px -30px rgba(72, 56, 28, 0.34);
+
+  /* ---- 代码块 ---- */
+  --code-bg: #f2eee4;
+  --code-fg: #4b5058;
+
+  /* ---- 兼容旧名（device.css / 组件里用过） ---- */
+  --panel: #fbf8f1;
+  --panel-2: #f3efe5;
+  --panel2: #f3efe5;
+
+  --ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+
+  --r-sm: 7px;
+  --r-md: 10px;
+  --r-lg: 14px;
+}
+
+/* 夜场：原来的暗金体系原样保留。顶部「⋯ → 夜间」切换到这里。 */
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #08090c;
+  --bg2: #0e1015;
+  --bg-soft: #0d0f14;
+  --surface: #12141a;
+  --surface-2: #0e1015;
+  --sunken: #06070a;
+  --bar: rgba(8, 9, 12, 0.72);
+  --glass: rgba(14, 16, 21, 0.94);
+
+  --raise-1: rgba(255, 255, 255, 0.038);
+  --raise-2: rgba(255, 255, 255, 0.062);
+  --raise-3: rgba(255, 255, 255, 0.095);
+  --line: rgba(255, 255, 255, 0.085);
+  --line2: rgba(255, 255, 255, 0.14);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --hair: rgba(255, 255, 255, 0.06);
+
+  --txt: #e9e7e2;
+  --sub: #a7aab4;
+  --muted: #71757f;
+  --dim: #5e626b;
+
+  --gold: #e5b45c;
+  --gold2: #f3d08a;
+  --gold-soft: rgba(229, 180, 92, 0.14);
+  --gold-line: rgba(229, 180, 92, 0.3);
+  --red: #d9443c;
+  --teal: #5fd0c0;
+  --green: #67c98a;
+  --blue: #7fa8e8;
+
+  --paper: #f7f3e9;
+  --ink: #22232a;
+
+  --shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+  --shadow-1: 0 18px 44px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 40px 90px -20px rgba(0, 0, 0, 0.78);
+
+  --code-bg: rgba(0, 0, 0, 0.4);
+  --code-fg: #a9b1be;
+
+  --panel: rgba(255, 255, 255, 0.038);
+  --panel-2: rgba(255, 255, 255, 0.06);
+  --panel2: rgba(255, 255, 255, 0.06);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--txt);
+  font-family: var(--ui);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  /* 一层极淡的暖光，让大面积米色不发死。夜场下几乎看不见，不影响原观感。 */
+  background-image:
+    radial-gradient(900px 600px at 18% -10%, rgba(229, 180, 92, 0.1), transparent 62%),
+    radial-gradient(1000px 700px at 100% 110%, rgba(95, 208, 192, 0.05), transparent 58%);
+  transition: background-color 0.28s ease, color 0.28s ease;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font-family: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--raise-3);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--line2);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 通用按钮：外壳与工作台都用它，避免每页复制一份 .btn */
+.btn {
+  height: 29px;
+  padding: 0 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--raise-1);
+  color: var(--sub);
+  font-size: 11.5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: 0.16s;
+}
+.btn:hover:not(:disabled) {
+  color: var(--txt);
+  border-color: var(--line-strong);
+  background: var(--raise-2);
+}
+.btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.btn.primary {
+  color: #241a07;
+  background: linear-gradient(150deg, #e8be72, #c89a44);
+  border-color: transparent;
+  font-weight: 600;
+}
+.btn.primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.btn.teal {
+  color: var(--teal);
+  border-color: rgba(35, 127, 114, 0.3);
+}
+.btn.warn {
+  color: var(--red);
+  border-color: rgba(174, 53, 44, 0.3);
+}
+.btn.sm {
+  height: 25px;
+  padding: 0 8px;
+  font-size: 10.5px;
+}
+
+.tag {
+  font: 9.5px/1 var(--mono);
+  letter-spacing: 0.06em;
+  padding: 3px 5px;
+  border-radius: 3px;
+  color: var(--gold);
+  background: var(--gold-soft);
+}
