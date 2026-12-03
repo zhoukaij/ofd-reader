@@ -2,6 +2,7 @@
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import StageHost from '@/components/StageHost.vue'
+import SpatialReading from '@/components/SpatialReading.vue'
 import Panel from '@/panel/Panel.vue'
 import { useDocStore, type Scene } from '@/stores/doc'
 import { shortcutBlocked } from '@/lib/keys'
@@ -32,6 +33,7 @@ interface Engine {
   playScene(n: number): void
   auditionScene(n: number): void
   locateScene(n: number): void
+  locateParagraph(p: number, quote?: string): void
   startTargetPick(n: number): void
   resetStage(): void
   holdStage(): void
@@ -44,6 +46,7 @@ const router = useRouter()
 const docStore = useDocStore()
 /** 编排台默认打开：打开就要能编，不用先找入口 */
 const panelOpen = ref(true)
+const spatialMode = ref<'section' | 'tour' | null>(null)
 let engine: Engine | null = null
 let timer: number | null = null
 let pendingRead = false
@@ -83,6 +86,16 @@ async function enterRead(): Promise<void> {
   // 文档没排完就开阅读器会拿到空栈：等 doc 就绪
   if (!(await waitDoc(m))) return
   m.openReaderMode()
+}
+
+function openSpatial(mode: 'section' | 'tour'): void {
+  engine?.holdStage()
+  spatialMode.value = mode
+}
+
+function locateParagraph(p: number, quote?: string): void {
+  spatialMode.value = null
+  engine?.locateParagraph(p, quote)
 }
 
 /* ---------- 编排台 → 舞台 ---------- */
@@ -193,7 +206,10 @@ onActivated(() => {
   if (engine) engine.setStageScenes(docStore.scenes)
   engine?.resumeStage()
 })
-onDeactivated(() => engine?.stopStage())
+onDeactivated(() => {
+  spatialMode.value = null
+  engine?.stopStage()
+})
 onBeforeUnmount(() => {
   window.removeEventListener('xiyue:panel', onPanelReq)
   window.removeEventListener('xiyue:stage-play', onStagePlay)
@@ -208,8 +224,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <StageHost />
+  <StageHost>
+    <template #reading-modes>
+      <div v-if="docStore.hasDoc" class="spatial-launch">
+        <button type="button" @click="openSpatial('section')">公文剖面</button>
+        <button type="button" @click="openSpatial('tour')">章节漫游</button>
+      </div>
+    </template>
+  </StageHost>
   <Panel :open="panelOpen" @update:open="panelOpen = $event" />
+  <SpatialReading :mode="spatialMode" :title="docStore.name" :blocks="docStore.blocks"
+    @close="spatialMode = null" @locate="locateParagraph" />
 
   <!-- 示例正文可以默认就位，但没编排过就只摆纸不出戏。
        大空态只在真的没有正文时出现；只有正文、没有剧本时，一条窄状态条就够，
@@ -229,3 +254,12 @@ onBeforeUnmount(() => {
     <span class="dot"></span>未编排 · 在右侧点「开始编排」，排完点播放键开演
   </div>
 </template>
+
+<style scoped>
+.spatial-launch { display: flex; gap: 6px; flex: 0 0 auto; }
+.spatial-launch button { display: inline-flex; white-space: nowrap; color: var(--gold); border-color: var(--gold-line); }
+@media (max-width: 1100px) {
+  .spatial-launch { position: fixed; top: 70px; left: 12px; }
+  .spatial-launch button { background: var(--surface); }
+}
+</style>

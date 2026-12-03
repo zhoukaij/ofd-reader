@@ -59,6 +59,7 @@ onBeforeUnmount(remove)
   <span class="logo">阅</span>
   <div class="brand"><b>OFD 阅读器</b><span>三维沉浸式阅读</span></div>
   <div class="grow"></div>
+  <slot name="reading-modes" />
   <button id="btnRead" title="全屏阅读（F）">▤ 阅读</button>
   <button id="btnFx" title="特效与角色预设">✦ 特效</button>
   <button id="btnPersona" title="切换决策/执行/审计画像">◈ 决策</button>

@@ -3477,6 +3477,26 @@ function blockOfScene(sc){
   return null;
 }
 
+/** 空间阅读视图回到原文，直接用排版映射定位段落。 */
+export function locateParagraph(p, quote){
+  const ref = S.doc?.blocks?.find(b => b.p === p);
+  if (!ref || !S.pages?.length) return;
+  S.pages.forEach(page => page.chars.forEach(c => c.el.classList.remove('scene-located')));
+  setPlaying(false);
+  S.audition = 0;
+  S.auditionEnd = 0;
+  S.auditionScene = null;
+  S.calm = 1;
+  S.pagePin = ref.page;
+  stageGoto(ref.page);
+  const block = blockOfScene({ p });
+  if (!block) return;
+  const from = quote ? block.t.indexOf(quote) : -1;
+  const chars = from >= 0 ? block.cw.slice(from, from + quote.length) : block.cw;
+  chars.forEach(c => c.el.classList.add('scene-located'));
+  paint();
+}
+
 function paintScriptLayer(){
   /* 没有剧本 = 还没排：幕号、字幕、目标年仪表这些"演出读数"不该出现在纸上，
      否则一张静止的纸也会被读成"正在演"。有剧本才把它们放回来。 */
