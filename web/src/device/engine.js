@@ -1041,7 +1041,6 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
         /* 关键：改完必须写回 store，舞台才能用新 skill 重建字效曲线。
            以前只改了编排台自己的 state，纸上还是旧效果。 */
         notifyScenes();
-        if ($('#btnOrchestrate')) return;
         auditionScene(i);
         say('第 ' + (i + 1) + ' 幕换成「' + (SKILL_MAP[s.skill] || {}).name + '」，已试演一遍。', { title: '改一幕' });
       };
