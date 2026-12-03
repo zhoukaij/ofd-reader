@@ -865,48 +865,15 @@ footer{
 
 /* ---------------- 右侧批注栏：批阅 + 关键点 ---------------- */
 #rnotes{
-  flex:0 0 306px; width:306px; overflow:auto; padding:18px 16px 60px;
+  flex:0 0 clamp(190px, 20vw, 306px); overflow:auto; padding:18px 16px 24px;
   border-left:1px solid rgba(255,255,255,.07);
   background:linear-gradient(180deg,#11141A,#0C0E13);
   scrollbar-width:thin;
 }
-#reader.notes-off #rnotes{display:none}
-#rnotes .nh{
-  display:flex; align-items:baseline; gap:8px; padding:0 2px 12px;
-  border-bottom:1px solid rgba(255,255,255,.07); margin-bottom:14px;
+@media(max-width: 900px){
+  #rbody{display:grid;grid-template-columns:104px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+  #rnotes{grid-column:1/-1;width:auto;max-height:135px;padding:10px 16px;border-left:0;border-top:1px solid var(--line2)}
 }
-#rnotes .nh b{font:600 12px/1 "Songti SC",SimSun,serif;color:#E8E4DC;letter-spacing:.14em}
-#rnotes .nh span{font:10px Consolas,monospace;color:var(--muted)}
-#rnotes .np{margin:0 0 22px}
-#rnotes .np>dt{
-  font:10px Consolas,monospace;color:#6C7480;letter-spacing:.1em;
-  padding:0 2px 7px; border-bottom:1px dashed rgba(255,255,255,.08); margin-bottom:9px;
-}
-#rnotes .np.active>dt{color:var(--gold);border-bottom-color:rgba(229,180,92,.34)}
-#rnotes .nc{
-  position:relative; padding:9px 10px 9px 13px; margin:0 0 8px; border-radius:6px;
-  background:rgba(255,255,255,.035); border:1px solid rgba(255,255,255,.06);
-  cursor:pointer; transition:background .18s ease, border-color .18s ease, transform .18s ease;
-}
-#rnotes .nc:hover{background:rgba(255,255,255,.075);border-color:rgba(229,180,92,.38);transform:translateX(-2px)}
-#rnotes .nc.on{background:rgba(229,180,92,.12);border-color:rgba(229,180,92,.55)}
-#rnotes .nc:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
-#rnotes .nc .tag{
-  display:inline-block; font:600 9px/1 "Songti SC",SimSun,serif;letter-spacing:.12em;
-  padding:3px 5px; border-radius:3px; margin-right:7px; vertical-align:1px;
-}
-#rnotes .nc.mark .tag{color:#F6E7D2;background:#A3251B}
-#rnotes .nc.num .tag{color:#12141A;background:var(--gold)}
-#rnotes .nc .val{
-  font:600 12px/1.3 "Songti SC",SimSun,serif;color:#EDE7DA;letter-spacing:.04em;
-}
-#rnotes .nc.num .val{color:var(--gold);font-family:Consolas,monospace;font-size:13px}
-#rnotes .nc .ex{
-  display:block; margin-top:6px; font:10.5px/1.6 "Songti SC",SimSun,serif;
-  color:#8B929C; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
-}
-#rnotes .empty{font:11px/1.7 "Songti SC",SimSun,serif;color:#6C7480;padding:6px 2px}
-@media(max-width:1180px){#rnotes{display:none}}
 #vignette,#grain,#beam,#pool{transition:opacity .45s ease}
 
 /* ---------------- 阅读器：翻页动画 + 文段 hover ---------------- */

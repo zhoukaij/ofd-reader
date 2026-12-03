@@ -35,7 +35,7 @@ interface Engine {
   locateScene(n: number): void
   locateParagraph(p: number): void
   getReadingSheet(): ReadingSheet | null
-  markReadingText(p: number, terms: string[]): void
+  markReadingText(notes: { p: number; terms: string[] }[]): void
   startTargetPick(n: number): void
   resetStage(): void
   holdStage(): void
@@ -47,8 +47,7 @@ const route = useRoute()
 const router = useRouter()
 const docStore = useDocStore()
 /** 编排台默认打开：打开就要能编，不用先找入口 */
-const panelOpen = ref(true)
-const spatialMode = ref<'section' | 'tour' | null>(null)
+const panelOpen = ref(window.innerWidth >= 1100)
 const readingSheet = shallowRef<ReadingSheet | null>(null)
 let engine: Engine | null = null
 let timer: number | null = null
@@ -91,22 +90,16 @@ async function enterRead(): Promise<void> {
   m.openReaderMode()
 }
 
-function openSpatial(mode: 'section' | 'tour'): void {
-  engine?.holdStage()
-  spatialMode.value = spatialMode.value === mode ? null : mode
-  syncReadingSheet()
-}
-
 function syncReadingSheet(): void {
-  readingSheet.value = spatialMode.value ? engine?.getReadingSheet() ?? null : null
+  readingSheet.value = engine?.getReadingSheet() ?? null
 }
 
 function locateParagraph(p: number): void {
   engine?.locateParagraph(p)
 }
 
-function markReadingText(p: number, terms: string[]): void {
-  engine?.markReadingText(p, terms)
+function markReadingText(notes: { p: number; terms: string[] }[]): void {
+  engine?.markReadingText(notes)
 }
 
 /* ---------- 编排台 → 舞台 ---------- */
@@ -217,10 +210,10 @@ onActivated(() => {
   if (engine && docStore.doc) engine.setStageDoc(docStore.doc)
   if (engine) engine.setStageScenes(docStore.scenes)
   engine?.resumeStage()
+  syncReadingSheet()
 })
 onDeactivated(() => {
-  spatialMode.value = null
-  syncReadingSheet()
+  readingSheet.value = null
   engine?.stopStage()
 })
 onBeforeUnmount(() => {
@@ -238,16 +231,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <StageHost>
-    <template #reading-modes>
-      <div v-if="docStore.hasDoc" class="spatial-launch">
-        <button type="button" :aria-pressed="spatialMode === 'section'" @click="openSpatial('section')">页边批注</button>
-        <button type="button" :aria-pressed="spatialMode === 'tour'" @click="openSpatial('tour')">原文章节</button>
-      </div>
-    </template>
-  </StageHost>
+  <StageHost />
   <Panel :open="panelOpen" @update:open="panelOpen = $event" />
-  <SpatialReading :mode="spatialMode" :blocks="docStore.blocks" :layout="docStore.doc?.blocks"
+  <SpatialReading v-if="docStore.hasDoc" :blocks="docStore.blocks" :layout="docStore.doc?.blocks"
     :paper="readingSheet" @mark="markReadingText" @locate="locateParagraph" />
 
   <!-- 示例正文可以默认就位，但没编排过就只摆纸不出戏。
@@ -268,13 +254,3 @@ onBeforeUnmount(() => {
     <span class="dot"></span>未编排 · 在右侧点「开始编排」，排完点播放键开演
   </div>
 </template>
-
-<style scoped>
-.spatial-launch { display: flex; gap: 6px; flex: 0 0 auto; }
-.spatial-launch button { display: inline-flex; white-space: nowrap; color: var(--gold); border-color: var(--gold-line); }
-.spatial-launch button[aria-pressed=true] { background: var(--gold-soft); border-color: var(--gold); }
-@media (max-width: 1100px) {
-  .spatial-launch { position: fixed; top: 70px; left: 12px; }
-  .spatial-launch button { background: var(--surface); }
-}
-</style>

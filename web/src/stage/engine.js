@@ -291,7 +291,7 @@ function fitStage(){
      1200 以下面板是浮层（见 panel.css），舞台仍按整宽算。 */
   const panel = document.body.classList.contains('panel-open') ? 392 : 0;
   const availH = innerHeight - 176;
-  const availW = innerWidth - 300 - panel;
+  const availW = innerWidth - (innerWidth >= 1100 ? 350 : 272) - panel;
   S.K = Math.max(.6, Math.min(availW/210.02, availH/297.01));
   S.W = 210.02*S.K; S.H = 297.01*S.K;
   S.R = Math.round(S.W*2.7);
@@ -1322,12 +1322,7 @@ function paint(){
   const T=S.T;
   const act=pageAt(T);
   S.actPage=act;
-  const readingSheet = S.playing || S.readerOpen ? null : S.pages[act]?.sheet ?? null;
-  if (readingSheet !== __readingSheet) {
-    __readingSheet?.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
-    __readingSheet = readingSheet;
-    window.dispatchEvent(new Event('xiyue:reading-sheet'));
-  }
+  publishReadingSheet();
   updateStagePager();
 
   /* 相机（含鼠标微视差） */
@@ -2504,7 +2499,7 @@ function buildReader(){
        朱批（红划线 / 竖排批注 / 小「阅」章）是演出层的人为痕迹：在舞台上是"有人看过"，
        在阅读器里就是压在正文上的遮挡物 —— 全清掉，保证每个字都能正常读。
        演出层与逐字动画的内联样式同样清掉 —— 读的时候不该有半透明的字。 */
-    sh.querySelectorAll('.dim,.glare,.sheen,.scan,.spark,.caret,.ring,.pen,.focus,.corner,.wet,.band,.ifx,.mark,.mc,.mseal,.reading-marker')
+    sh.querySelectorAll('.dim,.glare,.sheen,.scan,.spark,.caret,.ring,.pen,.focus,.corner,.wet,.band,.ifx,.mark,.mc,.mseal')
       .forEach(n=>n.remove());
     sh.querySelectorAll('.ch').forEach(c=>{ c.removeAttribute('style'); c.classList.remove('hl', 'reading-annotated'); });
     /* 景深模糊与透明度是"镜头"，不是文档属性。
@@ -2545,69 +2540,14 @@ function buildReader(){
     S.rpages.push({wrap, pg, no, spot});
   });
   layoutReader();
-  buildNotes();
-}
-/* 右侧批注栏：朱批（批）+ 关键数字（数），全部取自原稿，不生成新内容。
-   点卡片 → 滚到对应页 + 聚光对应段落；正文里没有任何常驻标注。 */
-function buildNotes(){
-  const box=$('#rnotes'); if(!box) return;
-  [...box.querySelectorAll('.np,.empty')].forEach(n=>n.remove());
-  /* 带单位才收：30% / 500家 / 3000万元 / 2025年。
-     发文字号、成文日期、页码里的 4 / 7 / 2020 不是"关键点"，别往右栏塞。 */
-  const re=/\d[\d.,:：]*(?:%|万元|亿元|家|人|项|条|年)?/g;
-  const skipKinds=new Set(['docno','page','date']);
-  let total=0;
-  S.pages.forEach((p,pi)=>{
-    const items=[];
-    const mk=(S.marks||[]).find(m=>m.page===pi);
-    if(mk){
-      const bi=p.blocks.indexOf(mk.block);
-      if(bi>=0) items.push({bi, kind:'mark', label:mk.label, ex:String(mk.block.t||'').slice(0,34)});
-    }
-    const seen=new Set();
-    p.blocks.forEach((b,bi)=>{
-      if(skipKinds.has(b.k)) return;
-      const txt=String(b.t||''); let m;
-      re.lastIndex=0;
-      while((m=re.exec(txt))){
-        const v=m[0];
-        if(v.length>12 || !/%|万元|亿元|家|人|项|条|年/.test(v) || seen.has(v)) continue;
-        seen.add(v);
-        items.push({bi, kind:'num', label:v, ex:txt.slice(0,34)});
-      }
-    });
-    if(!items.length) return;
-    /* 先截断再计数：否则上方「N 条」会把被截掉的卡片也算进去，
-       出现"写着 41 条、实际只有 33 张卡"的对不上。 */
-    const shown=items.slice(0,9);
-    total+=shown.length;
-    const dl=document.createElement('dl'); dl.className='np'; dl.dataset.pi=pi;
-    const dt=document.createElement('dt'); dt.textContent=`第 ${pi+1} 页`;
-    dl.appendChild(dt);
-    shown.forEach(it=>{
-      const dd=document.createElement('dd');
-      dd.className='nc '+it.kind; dd.dataset.pi=pi; dd.dataset.bi=it.bi; dd.tabIndex=0;
-      dd.innerHTML='<span class="tag"></span><span class="val"></span><span class="ex"></span>';
-      dd.querySelector('.tag').textContent=it.kind==='mark'?'批':'数';
-      dd.querySelector('.val').textContent=it.label;
-      dd.querySelector('.ex').textContent=it.ex;
-      dl.appendChild(dd);
-    });
-    box.appendChild(dl);
-  });
-  const cnt=$('#rnoteCount'); if(cnt) cnt.textContent=total+' 条';
-  if(!total){
-    const e=document.createElement('div'); e.className='empty'; e.textContent='本稿暂无批阅与关键点'; box.appendChild(e);
-  }
 }
 function layoutReader(){
   if(!S.rpages || !S.rpages.length) return;
   const two=!!S.twoUp && innerWidth>1080;
   $('#rstack').classList.toggle('two', two);
-  const pad=two? 44 : 64;
-  const notes=$('#rnotes');
-  const railW=(notes && getComputedStyle(notes).display!=='none')? (notes.offsetWidth||306)+10 : 0;
-  const avail=two? (innerWidth-railW-pad*2-20)/2 : Math.min(innerWidth-railW-pad*2, 900);
+  const width=$('#rscroll').clientWidth;
+  const pad=two? 44 : Math.min(64, width*.08);
+  const avail=two? (width-pad*2-20)/2 : Math.min(width-pad*2, 900);
   const s=clamp(avail/S.W, .34, 2.6);
   S.rs=s;
   S.rpages.forEach(r=>{
@@ -2629,7 +2569,7 @@ function updateRPage(){
   S.rpages.forEach((r,i)=>{ if(r.wrap.getBoundingClientRect().top <= top) cur=i; });
   S.rCur=cur;
   $('#rpage').textContent=`${cur+1} / ${S.rpages.length}`;
-  [...document.querySelectorAll('#rnotes .np')].forEach(g=>g.classList.toggle('active', +g.dataset.pi===cur));
+  publishReadingSheet();
 }
 function rGoto(dir){
   if(!S.rpages) return;
@@ -2852,31 +2792,6 @@ function bind(){
   const sp=$('#btnStagePrev'), sn=$('#btnStageNext');
   if(sp) sp.onclick=()=>stageGoto((S.pagePin!=null?S.pagePin:Math.max(0,S.actPage||0))-1);
   if(sn) sn.onclick=()=>stageGoto((S.pagePin!=null?S.pagePin:Math.max(0,S.actPage||0))+1);
-  $('#btnNotes').onclick=()=>{
-    $('#reader').classList.toggle('notes-off');
-    $('#btnNotes').classList.toggle('on', !$('#reader').classList.contains('notes-off'));
-    layoutReader();
-  };
-  /* 右侧批注栏：点卡片回到对应页并聚光对应段 */
-  const notesBox=$('#rnotes');
-  const jumpNote=el=>{
-    const pi=+el.dataset.pi, bi=+el.dataset.bi;
-    if(!(S.rpages&&S.rpages[pi])) return;
-    hideRSema();                       /* 只留一个聚光：清掉之前 hover 留下的 */
-    S.rCur=pi;
-    $('#rpage').textContent=`${pi+1} / ${S.rpages.length}`;
-    [...notesBox.querySelectorAll('.np')].forEach(g=>g.classList.toggle('active', +g.dataset.pi===pi));
-    [...notesBox.querySelectorAll('.nc')].forEach(c=>c.classList.toggle('on', c===el));
-    rScrollTo(pi, true);
-    setTimeout(()=>lightBlock(S.rpages[pi].wrap, bi, true), 240);
-  };
-  notesBox.addEventListener('click', e=>{
-    const c=e.target.closest('.nc'); if(c) jumpNote(c);
-  });
-  notesBox.addEventListener('keydown', e=>{
-    if(e.code!=='Enter' && e.code!=='Space') return;
-    const c=e.target.closest('.nc'); if(c){ e.preventDefault(); jumpNote(c); }
-  });
   $('#rscroll').onscroll=()=>{
     hideRSema();
     if(S._rq) return;
@@ -3471,33 +3386,51 @@ function blockOfScene(sc){
 
 let __readingSheet = null;
 
-function readingSegments(ref, page) {
-  return ref.segIds.flatMap(id => page.charMap.get(page.index + '|' + id) || []);
+function publishReadingSheet() {
+  const sheet = S.readerOpen ? S.rpages?.[S.rCur ?? 0]?.pg.querySelector('.sheet')
+    : S.playing ? null : S.pages?.[S.actPage]?.sheet;
+  if ((sheet ?? null) === __readingSheet) return;
+  __readingSheet?.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
+  __readingSheet = sheet ?? null;
+  window.dispatchEvent(new Event('xiyue:reading-sheet'));
+}
+
+function readingSegments(ref, page, sheet = page.sheet) {
+  return ref.segIds.flatMap(id => sheet === page.sheet
+    ? page.charMap.get(page.index + '|' + id) || []
+    : [...sheet.querySelectorAll('.seg[data-id="' + CSS.escape(id) + '"] .ch')]);
 }
 
 /** 原位批注锚点跟随当前纸页的真实字形位置。 */
 export function getReadingSheet() {
-  const page = S.pages?.[S.actPage];
-  if (!page || page.sheet !== __readingSheet) return null;
+  const reader = !!S.readerOpen;
+  const page = S.pages?.[reader ? S.rCur ?? 0 : S.actPage];
+  const sheet = __readingSheet;
+  if (!page || !sheet) return null;
   const points = (S.doc?.blocks || []).flatMap(ref => {
-    const first = readingSegments(ref, page)[0];
+    const chars = readingSegments(ref, page, sheet);
+    const first = chars[0];
     if (!first) return [];
-    return [{ p: ref.p, top: first.parentElement.offsetTop }];
+    return [{ p: ref.p, top: first.parentElement.offsetTop, text: chars.map(el => el.textContent).join('') }];
   });
-  return { page: page.index, sheet: page.sheet, points };
+  return { page: page.index, sheet, reader, points };
 }
 
-export function markReadingText(p, terms = []) {
-  const page = S.pages?.[S.actPage];
-  if (!page) return;
-  page.sheet.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
-  const ref = S.doc?.blocks?.find(b => b.p === p);
-  if (!ref) return;
-  const chars = readingSegments(ref, page);
-  const text = chars.map(el => el.textContent).join('');
-  for (const term of terms) {
-    const at = text.indexOf(term);
-    if (at >= 0) chars.slice(at, at + term.length).forEach(el => el.classList.add('reading-annotated'));
+export function markReadingText(notes) {
+  const page = S.pages?.[S.readerOpen ? S.rCur ?? 0 : S.actPage];
+  const sheet = __readingSheet;
+  if (!page || !sheet) return;
+  sheet.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
+  const refs = new Map((S.doc?.blocks || []).map(ref => [ref.p, ref]));
+  for (const { p, terms } of notes) {
+    const ref = refs.get(p);
+    if (!ref) continue;
+    const chars = readingSegments(ref, page, sheet);
+    const text = chars.map(el => el.textContent).join('');
+    for (const term of terms) {
+      const at = text.indexOf(term);
+      if (at >= 0) chars.slice(at, at + term.length).forEach(el => el.classList.add('reading-annotated'));
+    }
   }
 }
 
@@ -3505,6 +3438,20 @@ export function markReadingText(p, terms = []) {
 export function locateParagraph(p){
   const ref = S.doc?.blocks?.find(b => b.p === p);
   if (!ref || !S.pages?.length) return;
+  if (S.readerOpen) {
+    const target = S.rpages?.[ref.page]?.pg.querySelector('.sheet');
+    if (!target) return;
+    $('#rstack').querySelectorAll('.scene-located').forEach(el => el.classList.remove('scene-located'));
+    const chars = readingSegments(ref, S.pages[ref.page], target);
+    chars.forEach(el => el.classList.add('scene-located'));
+    if (chars.length) {
+      chars[0].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    } else rScrollTo(ref.page, true);
+    S.rCur = ref.page;
+    $('#rpage').textContent = (ref.page + 1) + ' / ' + S.rpages.length;
+    publishReadingSheet();
+    return;
+  }
   const previous = S.actPage;
   S.pages.forEach(page => page.chars.forEach(c => c.el.classList.remove('scene-located')));
   setPlaying(false);

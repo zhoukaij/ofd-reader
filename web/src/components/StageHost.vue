@@ -59,7 +59,6 @@ onBeforeUnmount(remove)
   <span class="logo">阅</span>
   <div class="brand"><b>OFD 阅读器</b><span>三维沉浸式阅读</span></div>
   <div class="grow"></div>
-  <slot name="reading-modes" />
   <button id="btnRead" title="全屏阅读（F）">▤ 阅读</button>
   <button id="btnFx" title="特效与角色预设">✦ 特效</button>
   <button id="btnPersona" title="切换决策/执行/审计画像">◈ 决策</button>
@@ -159,15 +158,15 @@ onBeforeUnmount(remove)
     <span class="p" id="rpage">1 / 6</span>
     <span id="rsema">悬停文段看语义</span>
     <div class="grow"></div>
-    <button id="btnNotes" class="on">批注栏</button>
     <button id="btnTwo">双页</button>
     <button id="btnPrev">↑ 上一页</button>
     <button id="btnNext">↓ 下一页</button>
     <button id="btnBack">返回演出</button>
   </div>
   <div id="rbody">
+    <div id="rcontents"></div>
     <div id="rscroll"><div id="rstack"></div></div>
-    <aside id="rnotes"><div class="nh"><b>批阅 · 关键点</b><span id="rnoteCount"></span></div></aside>
+    <aside id="rnotes" aria-label="当前页批注"></aside>
   </div>
   <div id="flip"><div class="blade"><div class="face"></div><div class="face bk"></div></div><div class="shadow"></div></div>
 </div>

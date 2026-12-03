@@ -115,9 +115,9 @@ _（无）_
 
 - **状态**：待验证（codex / feat/spatial-reading）
 - **优先级**：高
-- **范围**：`web/src/components/{StageHost.vue,SpatialReading.vue,spatial-reading.css}`、`web/src/views/StageView.vue`、`web/src/stage/engine.js`
-- **要做什么**：将独立剖面与章节视图改为原文纸面的页边批注和实页导航，移除开场墨滴。沿用原文规则提取，不引入模型调用。
-- **验收标准**：纸面开场没有墨滴。批注在同一张纸上展开和收起，高亮对应原词并保持当前阅读位置。章节导航通过前后按钮或目录在原纸页切换，并高亮章标题。
+- **范围**：`web/src/components/{StageHost.vue,SpatialReading.vue,spatial-reading.css}`、`web/src/views/StageView.vue`、`web/src/stage/{engine.js,stage.css}`
+- **要做什么**：在首页和全屏阅读器中自动显示当前原文页的批注，并将章节入口合为左侧目录。沿用原文规则提取。
+- **验收标准**：顶部无批注开关，阅读时自动展示当前页批注并高亮原句。首页批注沿纸边以引线和短入场动画呈现。左侧目录跳到原文章节，章节缺失时按页导航。
 - **涉及契约**：否
 - **来源**：用户要求先开发两个视觉效果最强的阅读方式。
 
