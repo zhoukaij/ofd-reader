@@ -364,7 +364,7 @@ body{
 .sdeco-ink svg{filter:blur(3px) saturate(.85); mix-blend-mode:multiply}
 /* 选字模式：纸上跨成十字光标，段落悬停的那一句整句浮起 */
 body.stage-picking .sheet{cursor:crosshair}
-.ch.pk-hl{
+.ch.pk-hl,.ch.scene-located{
   background:rgba(229,180,92,.26);
   box-shadow:inset 0 0 0 1px rgba(229,180,92,.55);
   border-radius:2px;

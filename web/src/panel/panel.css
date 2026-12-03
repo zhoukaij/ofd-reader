@@ -194,6 +194,27 @@ body.reading .panel-tab{display:none}
 .chat-bar button:hover{background:var(--gold-soft);border-color:var(--gold)}
 
 /* 剧本：一行一幕 */
+.orchestration-bar{
+  flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;
+  flex-wrap:wrap;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);
+  background:var(--surface);color:var(--sub);font-size:12px;
+}
+.orchestration-actions{display:flex;gap:6px}
+.orchestration-actions #btnPlayScore,
+.orchestration-actions:has(#btnPlayScore[hidden]) #btnOrchestrate{color:var(--gold);border-color:var(--gold-line)}
+.orchestration-actions button:disabled{opacity:.6;cursor:wait}
+.sc-row.score-row{align-items:center;padding:0 6px 0 0;cursor:default}
+.score-select{
+  display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;padding:10px 8px;
+  border:0;border-radius:6px;background:none;color:var(--txt);text-align:left;
+  font:inherit;cursor:pointer;
+}
+.score-select strong{display:block;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.score-select small{display:block;margin-top:3px;font-size:11px;color:var(--muted)}
+.score-select:focus-visible,.score-play:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.score-play{flex:0 0 32px;padding:0}
+.scene-settings{margin-top:8px;color:var(--sub)}
+.scene-settings summary{cursor:pointer;font-size:12px;padding:5px 0}
 .script-head{display:flex;align-items:center;gap:6px;margin-bottom:10px}
 .sum{flex:1;border:1px solid var(--line);border-radius:9px;padding:6px 8px;background:var(--raise-1)}
 .sum b{display:block;font-family:var(--mono);font-size:15px;color:var(--gold);font-weight:500;line-height:1.25}

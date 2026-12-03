@@ -2727,7 +2727,7 @@ function resetAll(){
     p.chars.forEach(c=>{
       c.el.style.opacity=GHOST; c.el.style.transform=''; c.el.style.clipPath='';
       c.el.style.filter=''; c.el.style.color='';
-      c.el.classList.remove('hl');
+      c.el.classList.remove('hl', 'scene-located');
       c.done=false; c.hidden=false; c.lit=false; c._ifxDone=false;
     });
     if(p.seal){ p.seal.style.opacity='0'; }
@@ -2771,6 +2771,7 @@ function seek(t){
   paint();
 }
 function setPlaying(v){
+  if(v) S.pages?.forEach(p => p.chars.forEach(c => c.el.classList.remove('scene-located')));
   S.playing=v;
   /* 继续播放就交还时间轴：不再锁在某一页，也不再受单幕试演终点约束。
      auditionScene 会在 setPlaying(true) 之后重新设终点，所以只有它自己的试演留得住。 */
@@ -3262,14 +3263,32 @@ export function playScene(n){
   resetAll(); paint(); setPlaying(true);
 }
 
-/** 外壳要求「单幕试演」：点剧本某一行 = 只看这一条的效果。
+/** 定位到剧本对应的纸页，保持停播。 */
+export function locateScene(n){
+  const beat = (S.beats || []).find(x => x.type === 'scene' && x.no === n + 1);
+  if (!beat) return;
+  setPlaying(false);
+  S.auditionEnd = 0;
+  S.audition = 0;
+  S.auditionScene = null;
+  S.pagePin = beat.page ?? 0;
+  S.T = beat.t0 + beat.dur;
+  S.calm = 1;
+  resetAll();
+  paint();
+  S.pages[S.pagePin]?.chars.forEach(c => {
+    if (c.scene === n) c.el.classList.add('scene-located');
+  });
+}
+
+/** 外壳要求「单幕试演」：只看这一条的效果。
     和 playScene 的区别：这里设了 auditionEnd，演到本幕尾帧就停，
     不会从这一幕一路演到片尾。画面停在该幕结束态，方便接着看下一行。 */
 export function auditionScene(n){
   if(!S.doc) return;
   const i = Math.max(0, (n|0));
   const beat = (S.beats||[]).find(x=>x.type==='scene' && x.no === i+1);
-  if(!beat){ playScene(i); return; }
+  if(!beat) return;
   S.T = Math.max(0, beat.t0 - 40);        /* 从本幕起手前一点点开始，能看到完整落字 */
   resetAll(); paint();
   /* 锁页 + 阅读位：只看这一条的字效，纸和相机都不许动。

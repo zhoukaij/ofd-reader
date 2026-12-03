@@ -418,7 +418,22 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       + (m.acts ? actsHTML(m.acts) : '')
       + '</div>';
   }
+  function renderOrchestration() {
+    const status = $('#orchestrationStatus');
+    if (!status) return;
+    const busy = state.pipe.head === '编排中';
+    const failed = state.pipe.head === '编排失败';
+    const count = state.scenes.length;
+    status.textContent = busy ? '正在生成剧本…' : failed ? '编排失败，请重试'
+      : count ? count + ' 幕 · ' + (state.total / 1000).toFixed(1) + ' 秒' : '尚未编排';
+    const start = $('#btnOrchestrate');
+    start.disabled = busy;
+    start.textContent = busy ? '编排中' : failed ? '重试' : count ? '重新编排' : '开始编排';
+    $('#btnPlayScore').hidden = busy || !count;
+  }
+
   function renderChat() {
+    renderOrchestration();
     const box = $('#chatList');
     if (!box) return;
     box.innerHTML = state.chat.length
@@ -486,7 +501,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
           role: 'ai',
           text: `正文 ${BLOCKS.length} 段、${len} 字，段已经切好了。要我按段落安排一场表演吗？也可以直接说要求。`,
           acts: [
-            { label: '开始编排', act: 'orchestrate', pri: true },
+            ...($('#btnOrchestrate') ? [] : [{ label: '开始编排', act: 'orchestrate', pri: true }]),
             { label: '重点突出时限', act: 'cmd', arg: '重点突出时限' },
             { label: '克制一些', act: 'cmd', arg: '克制一些' }
           ]
@@ -524,6 +539,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
      八、编排主流程
      --------------------------------------------------------- */
   async function orchestrate() {
+    if ($('#btnOrchestrate')?.disabled) return;
     stopPlay(true);
     /* 一开始编排就清场：画面收回第一页并停演。
        否则点了「开始编排」，台上还在演上一轮的戏，用户分不清眼前是新是旧。
@@ -573,6 +589,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     try {
       backend = await aiAnalyze();
     } catch (e) {
+      if (run !== state.runId) return;
       state.pipe.head = '编排失败';
       setPipe('llm', 'fail', '请求失败');
       chatPatch(state.runMsg, {
@@ -676,6 +693,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
        纸面带到第一幕，起幕由用户点播放决定。 */
     const chip = $('#pmarks .scm[data-sc="0"]');
     if (chip) chip.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if ($('#btnOrchestrate')) switchPane('script');
     toast(`已生成 ${scenes.length} 幕，点播放开始`);
   }
 
@@ -902,9 +920,10 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     /* 同段落还有几幕：用户说的「这一段」常常不止一幕，得让他知道重编会动几幕 */
     const samePara = state.scenes.filter(x => x.p === s.p).length;
     const busy = state.aiBusy === i;
+    const compact = !!$('#btnOrchestrate');
     return `<div class="inline" data-in="${i}">
-      <div class="quote">${quoteHTML(s)}</div>
-      ${s.why ? `<div class="why">${esc(cleanWhy(s.why))}</div>` : ''}
+      ${compact ? '' : `<div class="quote">${quoteHTML(s)}</div>`}
+      ${!compact && s.why ? `<div class="why">${esc(cleanWhy(s.why))}</div>` : ''}
       <div class="tarrow">
         <span class="tk">作用</span>
         <b class="tv" title="${esc(s.target || '')}">${s.target ? esc(s.target) : '整段'}</b>
@@ -913,21 +932,24 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
           : `<button class="pick" data-act="pick" data-arg="${i}">在纸上改选</button>`}
       </div>
       <div class="fld"><label>效果</label><select data-f="skill">${skillOptions(s.skill)}</select></div>
+      ${compact ? '<details class="scene-settings"><summary>更多设置</summary>' : ''}
       <div class="fld"><label>强度</label><input type="range" data-f="intensity" min="0.5" max="2" step="0.05" value="${s.intensity || 1}"><b data-v="intensity">${(s.intensity || 1).toFixed(2)}</b></div>
       <div class="fld"><label>时长</label><input type="range" data-f="dur" min="500" max="3000" step="100" value="${s.dur}"><b data-v="dur">${(s.dur / 1000).toFixed(1)}s</b></div>
       <div class="acts">
-        <button class="pri" data-act="audition" data-arg="${i}">试演</button>
+        ${compact ? '' : `<button class="pri" data-act="audition" data-arg="${i}">试演</button>`}
         <button class="danger" data-act="del" data-arg="${i}">删除</button>
       </div>
+      ${compact ? '</details><details class="scene-settings"' + (busy ? ' open' : '') + '><summary>用 AI 修改</summary>' : ''}
       <div class="aire${busy ? ' busy' : ''}">
         <div class="rl"><span>让 AI 重编</span><i>${busy ? '正在等模型…' : '只动你点的这一处'}</i></div>
         <input class="aiq" data-f="aiq" data-arg="${i}" value="${esc(state.aiDraft[i] || '')}"
                placeholder="比如：这一幕太吵，换成克制的手法，落点还是 17 处"${busy ? ' disabled' : ''}>
         <div class="acts">
           <button class="pri" data-act="ai-scene" data-arg="${i}" title="Enter"${busy ? ' disabled' : ''}>只重编这一幕</button>
-          <button data-act="ai-para" data-arg="${i}" title="Ctrl / ⌘ + Enter"${busy ? ' disabled' : ''}>重编第 ${s.p} 段${samePara > 1 ? `（共 ${samePara} 幕）` : ''}</button>
+          <button data-act="ai-para" data-arg="${i}" title="Ctrl / ⌘ + Enter"${busy ? ' disabled' : ''}>重编第 ${compact ? s.p + 1 : s.p} 段${compact || samePara > 1 ? `（共 ${samePara} 幕）` : ''}</button>
         </div>
       </div>
+      ${compact ? '</details>' : ''}
     </div>`;
   }
 
@@ -937,6 +959,10 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     const cnt = $('#paneCount');
     if (cnt) { cnt.textContent = state.scenes.length; cnt.hidden = !state.scenes.length; }
     if (!state.scenes.length) {
+      if ($('#btnOrchestrate')) {
+        box.innerHTML = '<div class="scenes-empty"><b>还没有剧本</b><span>从上方开始编排。</span></div>';
+        return;
+      }
       box.innerHTML = '<div class="scenes-empty"><b>还没有剧本</b><span>在下面说一句「编排这份文档」，或点「从头演」。</span></div>';
       return;
     }
@@ -945,6 +971,18 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       const tg = /风险|红线|警示/.test(s.tag) ? ' t3' : (/数据|指标|时限/.test(s.tag) ? ' t2' : '');
       const on = i === state.cursor || i === state.openScene;
       const brief = (s.target || blockText(s.p) || '').slice(0, 34);
+      if ($('#btnOrchestrate')) {
+        return `<div class="sc-row score-row${on ? ' on' : ''}" data-i="${i}">
+          <button type="button" class="score-select" data-act="locate" data-arg="${i}" aria-expanded="${i === state.openScene}">
+            <span class="no">${pad(i + 1)}</span>
+            <span class="mid">
+              <strong>${esc(brief || '未指定原文')}</strong>
+              <small>第 ${s.p + 1} 段 · ${esc(nm)} · ${(s.dur / 1000).toFixed(1)} 秒</small>
+            </span>
+          </button>
+          <button type="button" class="ghost score-play" data-act="audition" data-arg="${i}" aria-label="试演第 ${i + 1} 幕">▶</button>
+        </div>` + (i === state.openScene ? inlineHTML(i) : '');
+      }
       return `<div class="sc-row${on ? ' on' : ''}" data-i="${i}">
           <span class="no">${pad(i + 1)}</span>
           <div class="mid">
@@ -963,7 +1001,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     if (!box) return;
     $$('#sceneList .sc-row').forEach(el => {
       const s = state.scenes[+el.dataset.i];
-      el.onclick = () => selectScene(+el.dataset.i, true);
+      if (!el.classList.contains('score-row')) el.onclick = () => selectScene(+el.dataset.i, true);
       /* 鼠标停在某一幕上，纸面那一段跟着亮一下——先看它在原文哪儿，再决定改不改 */
       el.onmouseenter = () => { const p = s && paraEl(s.p); if (p) p.classList.add('peek'); };
       el.onmouseleave = () => { const p = s && paraEl(s.p); if (p) p.classList.remove('peek'); };
@@ -1003,6 +1041,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
         /* 关键：改完必须写回 store，舞台才能用新 skill 重建字效曲线。
            以前只改了编排台自己的 state，纸上还是旧效果。 */
         notifyScenes();
+        if ($('#btnOrchestrate')) return;
         auditionScene(i);
         say('第 ' + (i + 1) + ' 幕换成「' + (SKILL_MAP[s.skill] || {}).name + '」，已试演一遍。', { title: '改一幕' });
       };
@@ -1010,6 +1049,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       if (inten) inten.oninput = e => {
         s.intensity = parseFloat(e.target.value);
         $('[data-v="intensity"]', inl).textContent = s.intensity.toFixed(2);
+        if ($('#btnOrchestrate')) { notifyScenes(); return; }
         renderScenes(); notifyScenes(); auditionScene(i);
       };
       const dur = $('[data-f="dur"]', inl);
@@ -1034,7 +1074,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     /* 展开的调参面板比一行高得多：只把行滚进来，面板会掉到视野外，
        用户以为"点了没反应"。展开时把面板一起滚进来。 */
     const inl = document.querySelector('#sceneList .inline');
-    if (inl) inl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (inl && preview) inl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     /* 幕号也带一次滚动：点右栏第 7 幕，纸面要跟着翻到那一段 */
     const chip = $('#pmarks .scm[data-sc="' + i + '"]');
     if (chip && preview) chip.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -1043,7 +1083,18 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
   function doSceneAct(act, i) {
     const n = state.scenes.length;
     if (!n || isNaN(i)) return;
-    if (act === 'audition') { auditionScene(i); return; }
+    if (act === 'locate') {
+      selectScene(i, false);
+      window.dispatchEvent(new CustomEvent('xiyue:stage-locate', { detail: { at: i, scenes: state.scenes.slice() } }));
+      $('#sceneList .score-select[data-arg="' + i + '"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (act === 'audition') {
+      state.cursor = i;
+      highlightScene(i);
+      auditionScene(i);
+      return;
+    }
     if (act === 'ai-scene' || act === 'ai-para') { aiRevise(act === 'ai-para' ? 'para' : 'scene', i); return; }
     if (act === 'pick') {
       /* 选字交给舞台：纸上点哪儿就是哪儿，比在下拉里猜"第几段第几个字"直观。
@@ -1162,9 +1213,12 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
   }
 
   function updateSums() {
-    $('#sumScenes').textContent = state.scenes.length;
-    $('#sumDur').textContent = state.total ? (state.total/1000).toFixed(1).replace(/\.0$/, '') + 's' : '0s';
-    $('#sumSkills').textContent = new Set(state.scenes.map(s => s.skill)).size;
+    if ($('#sumScenes')) {
+      $('#sumScenes').textContent = state.scenes.length;
+      $('#sumDur').textContent = state.total ? (state.total/1000).toFixed(1).replace(/\.0$/, '') + 's' : '0s';
+      $('#sumSkills').textContent = new Set(state.scenes.map(s => s.skill)).size;
+    }
+    renderOrchestration();
     P('#timeTxt').textContent = '00:00 / ' + fmt(state.total);
     if (!state.playing) P('#tlFill').style.width = '0%';
     // 没有剧本就没有可播的东西：阅读界面不该摆一条空的播放器
@@ -1963,6 +2017,12 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       b.onclick = () => switchPane(b.dataset.pane);
     });
 
+    on('#btnOrchestrate', 'click', orchestrate);
+    on('#btnPlayScore', 'click', () => {
+      if (!state.scenes.length) return;
+      switchPane('script');
+      playAll(0);
+    });
     on('#btnReplay', 'click', () => {
       if (!state.scenes.length) { orchestrate(); return; }
       switchPane('script'); playAll(0);

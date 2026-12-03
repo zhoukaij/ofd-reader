@@ -31,6 +31,7 @@ interface Engine {
   setStageScenes(list: Scene[]): void
   playScene(n: number): void
   auditionScene(n: number): void
+  locateScene(n: number): void
   startTargetPick(n: number): void
   resetStage(): void
   holdStage(): void
@@ -109,6 +110,11 @@ const onStageAudition = (e: Event): void => {
   if (engine && Array.isArray(detail?.scenes)) engine.setStageScenes(detail.scenes)
   engine?.auditionScene(at)
 }
+const onStageLocate = (e: Event): void => {
+  const detail = (e as CustomEvent<{ at: number; scenes: Scene[] }>).detail
+  engine?.setStageScenes(detail.scenes)
+  engine?.locateScene(detail.at)
+}
 /** 「开始编排」：先把画面收回第一页并停演，别让旧戏替新剧本先演着 */
 const onStageReset = (): void => {
   engine?.resetStage()
@@ -134,6 +140,7 @@ onMounted(async () => {
   window.addEventListener('xiyue:panel', onPanelReq)
   window.addEventListener('xiyue:stage-play', onStagePlay)
   window.addEventListener('xiyue:stage-audition', onStageAudition)
+  window.addEventListener('xiyue:stage-locate', onStageLocate)
   window.addEventListener('xiyue:stage-reset', onStageReset)
   window.addEventListener('xiyue:pick-target', onPickTarget)
   window.addEventListener('xiyue:goto-console', onGotoConsole)
@@ -191,6 +198,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('xiyue:panel', onPanelReq)
   window.removeEventListener('xiyue:stage-play', onStagePlay)
   window.removeEventListener('xiyue:stage-audition', onStageAudition)
+  window.removeEventListener('xiyue:stage-locate', onStageLocate)
   window.removeEventListener('xiyue:stage-reset', onStageReset)
   window.removeEventListener('xiyue:pick-target', onPickTarget)
   window.removeEventListener('xiyue:goto-console', onGotoConsole)
