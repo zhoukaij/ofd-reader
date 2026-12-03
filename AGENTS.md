@@ -18,14 +18,18 @@
 - **旧前端**：`static/*.html`（单文件、零依赖），**保留用于对照与回滚，不要删**；`web/dist` 不存在时后端自动回落
 - **技能库**：16 个（reveal / slide / rotate3d / blink / glow / typewriter / scan / marker / countup / decode / stamp / wave / glitch / shake / spotlight / chroma）
 
-## 二、读完这个再读三份文档（按顺序）
+## 二、动手前必读（按顺序，别跳）
 
 | 文档 | 作用 |
 |---|---|
+| **`docs/TASKS.md`** | **需求台账：「这次改什么、做到哪」从这里认领任务。没读到任务就别动手。** |
 | `README.md` | 架构、编排链路、全部接口契约、验证清单 |
 | `design-contract.md` | 特效融合方案与设计 token（改配色/动效必读） |
 | `docs/INTEGRATION_REVISIONS.md` | 修订层（对话 / 定向重试 / 撤销）的接口时序 |
 | `docs/skill-decision-table.md` | 技能决策表：原语词表 / 退化链 / 节奏约束 |
+
+**接手一个任务的正确顺序**：读本文件 → 读 `docs/TASKS.md` 找到要做的条目 → 按条目里写的「范围」看那几个文件 → 动手 → 跑验证 → 更新台账状态。
+**如果 TASKS.md 里没有这条需求**，先跟用户确认，不要自己发明要做什么。
 
 ## 三、三条铁律（违反即返工）
 
@@ -85,12 +89,20 @@ app/
     xml.py          场景 XML 生成
 
 web/src/
-  api/              http.ts（fetch 封装）、types.ts（与后端共享类型）、index.ts
-  stage/            engine.js（舞台引擎：OFD 几何排版 + 时间轴）、stage.css、model/
+  api/              http.ts（fetch 封装）、types.ts（与后端共享类型）、index.ts（全部接口，含修订层）
+  stage/            engine.js（舞台引擎：OFD 几何排版 + 时间轴）、stage.css、model/{typeset,spot,notes}.ts
+  device/           engine.js（设备预览引擎）、device.css
+  panel/            Panel.vue + panel.css（侧边面板样式）
   views/            ConsoleView（工作台）、StageView（演出）、DeviceView（设备）
-  components/       StageHost / ArtifactPanel / DocLauncher / RevisionPanel / StepList
-  stores/           doc / session / ui（Pinia）
-  lib/              doc.ts / effects.ts / keys.ts / theme.ts / demoScenes.ts
+  components/       StageHost.vue / ToastHost.vue
+  components/console/
+                    ArtifactPanel（产物查看）/ DocLauncher（文档载入）
+                    RevisionPanel（修订 UI：幕列表 / 对话时间线 / 撤销，11KB）
+                    StepList（分步编排）
+  stores/           doc（文档与 job）/ session（会话与对话）/ ui（Pinia）
+  lib/              doc.ts / effects.ts / keys.ts / theme.ts / demoScenes.ts / gongwen.ts（公文要素）
+  router/           index.ts（/ 阅读器、/admin 工作台、/device 设备预览）
+  styles/           tokens.css（设计 token，改配色看这里）
 
 tests/              8 套验证（见第四节）
 tools/              sync-assets.mjs（前端构建前置）、ofd_extract.py（OFD 抽取）、截图/探测脚本
