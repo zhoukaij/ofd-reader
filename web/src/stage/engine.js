@@ -386,7 +386,6 @@ function renderPages(){
     rec.caret = mk('caret');
     rec.corner = mk('corner');
     rec.wet    = mk('wet');
-    if(pi===0) rec.ink = mk('ink');
 
     /* P0-3 晕染爆发层：每页一个，盖章/数据点亮时定位到目标重启动画。
        9 层结构 = 云 + 扫光 + 6 微滴 + 金框，详见 CSS .ifx。 */
@@ -1323,6 +1322,12 @@ function paint(){
   const T=S.T;
   const act=pageAt(T);
   S.actPage=act;
+  const readingSheet = S.playing || S.readerOpen ? null : S.pages[act]?.sheet ?? null;
+  if (readingSheet !== __readingSheet) {
+    __readingSheet?.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
+    __readingSheet = readingSheet;
+    window.dispatchEvent(new Event('xiyue:reading-sheet'));
+  }
   updateStagePager();
 
   /* 相机（含鼠标微视差） */
@@ -1938,18 +1943,6 @@ function paintFX(T){
     setFX(FXEL.shock,'opacity','0');
   }
 
-  /* 墨滴开场：一滴墨落在纸面、洇开，首页从墨里浮出来。
-     它只需要 0.86s，但它是全片唯一"从无到有"的动作 —— 纸不是被推出来的，是被墨染出来的。 */
-  const ink=S.pages[0] && S.pages[0].ink;
-  if(ink){
-    const q=clamp(T/880,0,1);
-    if(q<1){
-      ink.style.opacity=(0.95*(1-q*q*q)).toFixed(3);
-      ink.style.transform=`scale(${(0.28+q*5.6).toFixed(3)}) rotate(${(q*26).toFixed(1)}deg)`;
-      ink._on=true;
-    } else if(ink._on!==false){ ink._on=false; ink.style.opacity='0'; }
-  }
-
   paintChap(T);
 }
 
@@ -2511,9 +2504,9 @@ function buildReader(){
        朱批（红划线 / 竖排批注 / 小「阅」章）是演出层的人为痕迹：在舞台上是"有人看过"，
        在阅读器里就是压在正文上的遮挡物 —— 全清掉，保证每个字都能正常读。
        演出层与逐字动画的内联样式同样清掉 —— 读的时候不该有半透明的字。 */
-    sh.querySelectorAll('.dim,.glare,.sheen,.scan,.spark,.caret,.ring,.pen,.focus,.corner,.wet,.ink,.band,.ifx,.mark,.mc,.mseal')
+    sh.querySelectorAll('.dim,.glare,.sheen,.scan,.spark,.caret,.ring,.pen,.focus,.corner,.wet,.band,.ifx,.mark,.mc,.mseal,.reading-marker')
       .forEach(n=>n.remove());
-    sh.querySelectorAll('.ch').forEach(c=>{ c.removeAttribute('style'); c.classList.remove('hl'); });
+    sh.querySelectorAll('.ch').forEach(c=>{ c.removeAttribute('style'); c.classList.remove('hl', 'reading-annotated'); });
     /* 景深模糊与透明度是"镜头"，不是文档属性。
        演出中为了让焦点落在当前段，会给整页 .sheet 加 filter:blur()；
        这个内联样式若被一起克隆进来，阅读器里那一页会整页发虚（第一页最明显）。
@@ -2741,7 +2734,6 @@ function resetAll(){
     if(p.corner){ p.corner.style.opacity='0'; p._cn=null; }
     if(p.wet){ p.wet.style.opacity='0'; p._wet='0'; }
     if(p.mseal){ p.mseal.style.opacity='0'; p._ms='0'; }
-    if(p.ink){ p.ink.style.opacity='0'; p._on=false; }
     if(p.ifx){ p.ifx.classList.remove('on','gold','red','jade'); p._ifx=null; }
     if(p._bl){ p._bl=false; p.sheet.style.filter=''; }
     if(p.markPath){ p.markPath.style.strokeDashoffset='1'; p._mko=null; }
@@ -3477,10 +3469,43 @@ function blockOfScene(sc){
   return null;
 }
 
-/** 空间阅读视图回到原文，直接用排版映射定位段落。 */
-export function locateParagraph(p, quote){
+let __readingSheet = null;
+
+function readingSegments(ref, page) {
+  return ref.segIds.flatMap(id => page.charMap.get(page.index + '|' + id) || []);
+}
+
+/** 原位批注锚点跟随当前纸页的真实字形位置。 */
+export function getReadingSheet() {
+  const page = S.pages?.[S.actPage];
+  if (!page || page.sheet !== __readingSheet) return null;
+  const points = (S.doc?.blocks || []).flatMap(ref => {
+    const first = readingSegments(ref, page)[0];
+    if (!first) return [];
+    return [{ p: ref.p, top: first.parentElement.offsetTop }];
+  });
+  return { page: page.index, sheet: page.sheet, points };
+}
+
+export function markReadingText(p, terms = []) {
+  const page = S.pages?.[S.actPage];
+  if (!page) return;
+  page.sheet.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
+  const ref = S.doc?.blocks?.find(b => b.p === p);
+  if (!ref) return;
+  const chars = readingSegments(ref, page);
+  const text = chars.map(el => el.textContent).join('');
+  for (const term of terms) {
+    const at = text.indexOf(term);
+    if (at >= 0) chars.slice(at, at + term.length).forEach(el => el.classList.add('reading-annotated'));
+  }
+}
+
+/** 切换章节时展示原来的纸页，章节标题仍用排版映射定位。 */
+export function locateParagraph(p){
   const ref = S.doc?.blocks?.find(b => b.p === p);
   if (!ref || !S.pages?.length) return;
+  const previous = S.actPage;
   S.pages.forEach(page => page.chars.forEach(c => c.el.classList.remove('scene-located')));
   setPlaying(false);
   S.audition = 0;
@@ -3489,11 +3514,14 @@ export function locateParagraph(p, quote){
   S.calm = 1;
   S.pagePin = ref.page;
   stageGoto(ref.page);
-  const block = blockOfScene({ p });
-  if (!block) return;
-  const from = quote ? block.t.indexOf(quote) : -1;
-  const chars = from >= 0 ? block.cw.slice(from, from + quote.length) : block.cw;
-  chars.forEach(c => c.el.classList.add('scene-located'));
+  readingSegments(ref, S.pages[ref.page]).forEach(el => el.classList.add('scene-located'));
+  if (previous !== ref.page && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const direction = ref.page > previous ? 1 : -1;
+    S.pages[ref.page].el.animate([
+      { translate: direction * 56 + 'px 0', rotate: 'y ' + (direction * -10) + 'deg', opacity: .67 },
+      { translate: '0 0', rotate: 'y 0deg', opacity: 1 }
+    ], { duration: 420, easing: 'cubic-bezier(.18,.76,.28,1)' });
+  }
   paint();
 }
 

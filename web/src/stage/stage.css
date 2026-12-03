@@ -693,12 +693,9 @@ footer{
     linear-gradient(315deg, #DCCDA9 0%, #F1E7CC 34%, #FFFDF4 100%);
   filter:drop-shadow(-9px -9px 14px rgba(44,30,8,.5));
 }
-/* 墨滴：开场一滴墨落在纸上、洇开，字从墨里浮出来 */
-.ink{
-  position:absolute; left:50%; top:23%; width:54px; height:54px; margin:-27px 0 0 -27px;
-  z-index:13; opacity:0; pointer-events:none; filter:blur(1.4px);
-  border-radius:46% 54% 57% 43% / 51% 43% 57% 49%;
-  background:radial-gradient(closest-side, #07080B 0%, #12141A 54%, rgba(18,20,26,.5) 80%, rgba(18,20,26,0) 100%);
+.ch.reading-annotated{
+  background: rgba(229,180,92,.34);
+  box-shadow: 0 1px #b58033;
 }
 /* 标题立体：用"亮边 + 暗影"把字挤出来，不用十几层实心投影 ——
    实心层多了在纸上就是"打印重影"，放大看像没印好。 */

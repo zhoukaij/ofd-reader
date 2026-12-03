@@ -1,170 +1,193 @@
+<script lang="ts">
+export interface ReadingSheet {
+  page: number
+  sheet: HTMLElement
+  points: { p: number; top: number }[]
+}
+</script>
+
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { blockText, type GongwenBlock } from '@/lib/gongwen'
+import type { StageBlockRef } from '@/stage/model/typeset'
 
 const props = defineProps<{
   mode: 'section' | 'tour' | null
-  title: string
   blocks: GongwenBlock[]
+  layout?: StageBlockRef[]
+  paper: ReadingSheet | null
 }>()
 const emit = defineEmits<{
-  close: []
-  locate: [paragraph: number, quote?: string]
+  locate: [paragraph: number]
+  mark: [paragraph: number, terms: string[]]
 }>()
 
-const dialog = ref<HTMLDialogElement>()
-const taskIndex = ref(0)
-const chapterIndex = ref(0)
-let lastWheel = 0
+const notes = computed(() => {
+  const entries = new Map<number, { label: string; value: string }[]>()
+  props.blocks.forEach((block, p) => {
+    if (block.k !== 'item' && block.k !== 'body') return
+    const raw = blockText(block)
+    const fields: { label: string; value: string }[] = []
+    for (const match of raw.matchAll(/(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:前|至(?:\d{4}年)?\d{1,2}月\d{1,2}日)|每周[一二三四五六日天]\s*\d{1,2}:\d{2}前/g)) {
+      fields.push({ label: '原文时限', value: match[0] })
+    }
+    for (const match of raw.matchAll(/(?:^|[。；：，])([\p{Script=Han}]{2,12}(?:局|分局|政府|办公室)|各单位)(?=负责|组织|统一|完成|应|须|每周)/gu)) {
+      fields.push({ label: '原文主体', value: match[1] })
+    }
+    if (fields.length) entries.set(p, fields.slice(0, 4))
+  })
+  return entries
+})
 
+const markers = computed(() => (props.paper?.points ?? [])
+  .filter(point => notes.value.has(point.p))
+  .sort((a, b) => a.top - b.top))
 const chapters = computed(() => {
+  const byParagraph = new Map(props.layout?.map(block => [block.p, block.page]))
   const headings = props.blocks.flatMap((block, p) =>
-    block.k === 'h2' ? [{ p, title: blockText(block) }] : [],
+    block.k === 'h2' && byParagraph.has(p)
+      ? [{ p, page: byParagraph.get(p)!, label: blockText(block) }]
+      : [],
   )
-  if (!headings.length) {
-    return props.blocks.flatMap((block, p) =>
-      ['title', 'body', 'item'].includes(block.k)
-        ? [{ p, title: block.k === 'title' ? blockText(block) : '第 ' + (p + 1) + ' 段', excerpt: blockText(block) }]
-        : [],
-    )
-  }
-  return headings.map((heading, i) => {
-    const body = props.blocks.slice(heading.p + 1, headings[i + 1]?.p)
-    const first = body.find(b => b.k === 'body' || b.k === 'item')
-    return { ...heading, excerpt: first ? blockText(first) : '' }
+  if (headings.length) return headings
+  const pages = new Set<number>()
+  return (props.layout ?? []).flatMap(({ p, page }) => {
+    if (pages.has(page)) return []
+    pages.add(page)
+    return [{ p, page, label: '第 ' + (page + 1) + ' 页' }]
   })
 })
 
-// Only show details explicitly present in the same clause as the source excerpt.
-const tasks = computed(() => props.blocks.flatMap((block, p) => {
-  if (block.k !== 'item') return []
-  const raw = blockText(block)
-  const heading = raw.match(/^（[一二三四五六七八九十\d]+）([^：:。]{2,18})[：:。]/)
-  if (!heading) return []
-  const firstClause = raw.slice(heading[0].length).split(/[。；]/)[0]
-  if (!firstClause) return []
-  const deadline = firstClause.match(/(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:前|至(?:\d{4}年)?\d{1,2}月\d{1,2}日)|每周[一二三四五六日天]\s*\d{1,2}:\d{2}前/)?.[0]
-  const owner = firstClause.match(/(?:^|，)(各单位|各区县环保分局|各区政府|市局|属地分局)(?=，|每周|统一|完成|负责|应|须|于|结合|开展|组织)/)?.[1]
-  return [{ p, title: heading[1], quote: firstClause, deadline, owner }]
-}))
-const task = computed(() => tasks.value[taskIndex.value])
-const chapter = computed(() => chapters.value[chapterIndex.value])
-const nearbyTasks = computed(() => {
-  const start = Math.max(0, Math.min(taskIndex.value - 1, tasks.value.length - 3))
-  return tasks.value.slice(start, start + 3).map((entry, i) => ({ entry, index: start + i }))
+const selectedChapter = ref<number>()
+const selected = ref<number>()
+const card = ref<HTMLElement>()
+const marker = ref<HTMLElement>()
+const cardPosition = ref({ x: 0, y: 0, side: 'below' })
+const fields = computed(() => selected.value == null ? [] : notes.value.get(selected.value) ?? [])
+let frame = 0
+
+function closeNote(restoreFocus = false): void {
+  if (selected.value == null) return
+  if (restoreFocus) marker.value?.focus({ preventScroll: true })
+  selected.value = undefined
+  marker.value = undefined
+  emit('mark', -1, [])
+  cancelAnimationFrame(frame)
+}
+
+function positionCard(): void {
+  const paper = props.paper?.sheet.getBoundingClientRect()
+  const anchor = marker.value?.getBoundingClientRect()
+  if (!paper || !anchor || selected.value == null) return
+  const width = card.value?.offsetWidth ?? 220
+  const height = card.value?.offsetHeight ?? 120
+  const rail = document.body.classList.contains('panel-open') ? document.querySelector('.panel') : null
+  const stageRight = Math.max(width + 24, Math.min(innerWidth, rail?.getBoundingClientRect().left ?? innerWidth))
+  const right = paper.right + 14
+  const left = paper.left - width - 14
+  let next: typeof cardPosition.value
+  if (right + width <= stageRight - 12 || left >= 12) {
+    const y = Math.max(118, Math.min(anchor.top - 8, innerHeight - height - 56))
+    next = right + width <= stageRight - 12 ? { x: right, y, side: 'right' } : { x: left, y, side: 'left' }
+  } else {
+    const x = Math.max(12, Math.min(anchor.right - width, stageRight - width - 12))
+    const y = Math.max(118, Math.min(anchor.bottom + 8, innerHeight - height - 56))
+    next = { x, y, side: 'below' }
+  }
+  const current = cardPosition.value
+  if (next.side !== current.side || Math.abs(next.x - current.x) > .5 || Math.abs(next.y - current.y) > .5) cardPosition.value = next
+  frame = requestAnimationFrame(positionCard)
+}
+
+async function toggleNote(p: number, event: MouseEvent): Promise<void> {
+  const trigger = event.currentTarget as HTMLElement
+  if (selected.value === p) {
+    closeNote()
+    return
+  }
+  closeNote()
+  selected.value = p
+  marker.value = trigger
+  emit('mark', p, fields.value.map(field => field.value))
+  await nextTick()
+  if (selected.value === p) positionCard()
+}
+
+function onOutside(event: PointerEvent): void {
+  if (event.target instanceof Element && event.target.closest('.reading-marker,.reading-note')) return
+  closeNote()
+}
+
+function onKey(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || selected.value == null) return
+  event.stopImmediatePropagation()
+  closeNote(true)
+}
+
+watch([() => props.mode, () => props.paper], ([mode, paper]) => {
+  closeNote()
+  if (mode !== 'tour' || !paper) return
+  const current = chapters.value.find(chapter => chapter.p === selectedChapter.value)
+  if (current?.page === paper.page) return
+  selectedChapter.value = chapters.value.find(chapter => chapter.page === paper.page)?.p
+    ?? [...chapters.value].reverse().find(chapter => chapter.page < paper.page)?.p
+    ?? chapters.value[0]?.p
 })
-const nearbyChapters = computed(() => chapters.value
-  .slice(Math.max(0, chapterIndex.value - 2), chapterIndex.value + 3)
-  .map((entry, i) => ({ entry, index: Math.max(0, chapterIndex.value - 2) + i })))
 
 watch(() => props.mode, (mode) => {
-  if (mode && !dialog.value?.open) {
-    const highlighted = tasks.value.findIndex(item => item.deadline && item.owner)
-    taskIndex.value = Math.max(0, highlighted)
-    chapterIndex.value = 0
-    dialog.value?.showModal()
-  } else if (!mode && dialog.value?.open) {
-    dialog.value.close()
+  if (mode === 'section') {
+    window.addEventListener('pointerdown', onOutside)
+    window.addEventListener('keydown', onKey, true)
+  } else {
+    window.removeEventListener('pointerdown', onOutside)
+    window.removeEventListener('keydown', onKey, true)
   }
-}, { flush: 'post' })
+})
+onBeforeUnmount(() => {
+  closeNote()
+  window.removeEventListener('pointerdown', onOutside)
+  window.removeEventListener('keydown', onKey, true)
+})
 
-function stepChapter(delta: number): void {
-  chapterIndex.value = Math.max(0, Math.min(chapters.value.length - 1, chapterIndex.value + delta))
+const chapterIndex = computed(() => chapters.value.findIndex(chapter => chapter.p === selectedChapter.value))
+function goTo(p: number): void {
+  selectedChapter.value = p
+  emit('locate', p)
 }
-
-function stepByWheel(event: WheelEvent): void {
-  if (Math.abs(event.deltaY) < 12 || performance.now() - lastWheel < 420) return
-  lastWheel = performance.now()
-  stepChapter(Math.sign(event.deltaY))
-}
-
-function keydown(event: KeyboardEvent): void {
-  if (event.target instanceof HTMLSelectElement) return
-  if (props.mode !== 'tour' || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return
-  event.preventDefault()
-  stepChapter(event.key === 'ArrowRight' ? 1 : -1)
+function step(delta: number): void {
+  const chapter = chapters.value[chapterIndex.value + delta]
+  if (chapter) goTo(chapter.p)
 }
 </script>
 
 <template>
-  <dialog ref="dialog" class="spatial" aria-labelledby="spatial-title"
-    @close="emit('close')" @keydown.stop="keydown">
-    <div class="spatial-shell">
-      <div class="spatial-top">
-        <div class="spatial-modes" id="spatial-title">
-          <strong>{{ mode === 'section' ? '公文剖面' : '章节漫游' }}</strong>
-          <span>{{ title }}</span>
-        </div>
-        <button type="button" autofocus @click="emit('close')">返回阅读</button>
-      </div>
-
-      <div v-if="mode === 'section' && task" class="section-view">
-        <div class="exploded" aria-label="责任与时限、任务和原文三层剖面">
-          <div class="plane facts">
-            <div class="plane-label">责任与时限</div>
-            <div class="plane-row">
-              <span>{{ task.owner || '责任单位未识别' }}</span>
-              <span class="lit">{{ task.deadline || '本条未识别到日期' }}</span>
-            </div>
-          </div>
-          <div class="plane tasks">
-            <div class="plane-label">任务</div>
-            <div class="plane-row">
-              <button v-for="{ entry, index } in nearbyTasks" :key="entry.p" type="button"
-                :aria-pressed="index === taskIndex" @click="taskIndex = index">{{ entry.title }}</button>
-            </div>
-          </div>
-          <div class="plane paper">
-            <div class="plane-label">OFD 原文</div>
-            <h2>{{ title }}</h2>
-            <button type="button" class="paper-quote" @click="emit('locate', task.p, task.quote)">
-              {{ task.quote }}
-            </button>
-          </div>
-          <div class="connection" aria-hidden="true"></div>
-        </div>
-        <div class="spatial-detail">
-          <h2>{{ task.title }}</h2>
-          <dl>
-            <dt>责任单位</dt><dd>{{ task.owner || '本条未识别' }}</dd>
-            <dt>时限</dt><dd>{{ task.deadline || '本条未识别' }}</dd>
-          </dl>
-          <button type="button" class="source-button" @click="emit('locate', task.p, task.quote)">查看原文</button>
-          <label class="task-select">切换任务
-            <select v-model.number="taskIndex">
-              <option v-for="(entry, index) in tasks" :key="entry.p" :value="index">{{ entry.title }}</option>
-            </select>
-          </label>
-        </div>
-      </div>
-      <div v-else-if="mode === 'section'" class="spatial-empty">当前公文没有识别到可展开的任务条目。</div>
-
-      <div v-else-if="mode === 'tour' && chapter" class="tour-view">
-        <div class="tour-track" @wheel.prevent="stepByWheel">
-          <button v-for="{ entry, index } in nearbyChapters" :key="entry.p" type="button"
-            class="chapter-sheet" :class="{ current: index === chapterIndex }"
-            :style="{ '--offset': index - chapterIndex, '--distance': Math.abs(index - chapterIndex) }"
-            :aria-current="index === chapterIndex ? 'step' : undefined"
-            @click="index === chapterIndex ? emit('locate', entry.p) : chapterIndex = index">
-            <span class="chapter-number">{{ String(index + 1).padStart(2, '0') }}</span>
-            <strong>{{ entry.title }}</strong>
-            <span class="chapter-excerpt">{{ entry.excerpt }}</span>
-          </button>
-        </div>
-        <div class="tour-controls">
-          <button type="button" :disabled="chapterIndex === 0" @click="stepChapter(-1)">← 上一章</button>
-          <label>章节
-            <select v-model.number="chapterIndex">
-              <option v-for="(entry, index) in chapters" :key="entry.p" :value="index">{{ entry.title }}</option>
-            </select>
-          </label>
-          <button type="button" :disabled="chapterIndex === chapters.length - 1" @click="stepChapter(1)">下一章 →</button>
-          <button type="button" class="source-button" @click="emit('locate', chapter.p)">阅读这一章</button>
-        </div>
-      </div>
-      <div v-else-if="mode === 'tour'" class="spatial-empty">当前公文没有可浏览的章节或正文。</div>
+  <div v-if="mode === 'tour' && chapters.length" class="paper-navigation" aria-label="在原文中切换章节">
+    <button type="button" aria-label="上一章" :disabled="chapterIndex <= 0" @click="step(-1)">←</button>
+    <select aria-label="跳到原文章节" :value="selectedChapter"
+      @change="goTo(Number(($event.target as HTMLSelectElement).value))">
+      <option v-for="chapter in chapters" :key="chapter.p" :value="chapter.p">{{ chapter.label }}</option>
+    </select>
+    <button type="button" aria-label="下一章" :disabled="chapterIndex >= chapters.length - 1" @click="step(1)">→</button>
+  </div>
+  <p v-if="mode === 'section' && paper && !markers.length" class="paper-navigation reading-empty">本页暂无可展开的责任或时限</p>
+  <Teleport v-if="mode === 'section' && paper" :to="paper.sheet">
+    <button v-for="entry in markers" :key="entry.p" type="button" class="reading-marker"
+      :style="{ top: entry.top + 'px' }" :aria-expanded="selected === entry.p"
+      :aria-label="'展开第 ' + (entry.p + 1) + ' 段的页边批注'"
+      @click.stop="toggleNote(entry.p, $event)">批注</button>
+  </Teleport>
+  <aside v-if="mode === 'section' && selected != null" ref="card" class="reading-note" :data-side="cardPosition.side"
+    aria-label="页边批注" :style="{ left: cardPosition.x + 'px', top: cardPosition.y + 'px' }">
+    <div class="reading-note-head">
+      <strong>本段要点</strong>
+      <button type="button" aria-label="收起页边批注" @click="closeNote(true)">×</button>
     </div>
-  </dialog>
+    <dl>
+      <template v-for="field in fields" :key="field.label + field.value">
+        <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+      </template>
+    </dl>
+  </aside>
 </template>
 
 <style scoped src="./spatial-reading.css"></style>
