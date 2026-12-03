@@ -40,12 +40,13 @@ const notes = computed(() => {
   return entries
 })
 
+// 段落可能跨页，只展示当前页实际排出的字段。
 const visibleNotes = computed(() => (props.paper?.points ?? []).flatMap(point => {
   const fields = notes.value.get(point.p)?.filter(field => point.text.includes(field.value))
   return fields?.length ? [{ ...point, fields }] : []
 }).sort((a, b) => a.top - b.top))
 
-// Reserve space beside the page, then route a leader from each original line to its card.
+// 先顺着原文锚点排卡，再从页底回推。引线保留锚点，卡片让位时也不会指向别段。
 const placedNotes = computed(() => {
   const pageHeight = props.paper?.sheet.offsetHeight ?? 0
   const result: { p: number; fields: Field[]; anchor: number; y: number; height: number }[] = []
@@ -88,6 +89,7 @@ const selectedChapter = ref<number>()
 const currentChapter = computed(() => {
   const page = props.paper?.page
   if (page == null) return selectedChapter.value
+  // 同一页有多个章节时保留用户选中的章节；翻页后再按页反查。
   if (chapters.value.some(chapter => chapter.p === selectedChapter.value && chapter.page === page)) return selectedChapter.value
   return chapters.value.find(chapter => chapter.page === page)?.p
     ?? [...chapters.value].reverse().find(chapter => chapter.page < page)?.p

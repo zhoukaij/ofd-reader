@@ -3389,6 +3389,7 @@ let __readingSheet = null;
 function publishReadingSheet() {
   const sheet = S.readerOpen ? S.rpages?.[S.rCur ?? 0]?.pg.querySelector('.sheet')
     : S.playing ? null : S.pages?.[S.actPage]?.sheet;
+  // 以纸面节点判重。同页动画帧不通知 Vue，重排替换纸面时才重建挂点。
   if ((sheet ?? null) === __readingSheet) return;
   __readingSheet?.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
   __readingSheet = sheet ?? null;
@@ -3396,6 +3397,7 @@ function publishReadingSheet() {
 }
 
 function readingSegments(ref, page, sheet = page.sheet) {
+  // 全屏阅读使用纸面的克隆，保留段落的排版 ID，但字形节点需要从克隆页取。
   return ref.segIds.flatMap(id => sheet === page.sheet
     ? page.charMap.get(page.index + '|' + id) || []
     : [...sheet.querySelectorAll('.seg[data-id="' + CSS.escape(id) + '"] .ch')]);
