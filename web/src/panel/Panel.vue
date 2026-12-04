@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ArtifactsPane from './ArtifactsPane.vue'
 import panelCss from './panel.css?inline'
 import { useDocStore, type Scene } from '@/stores/doc'
 import type { GongwenBlock } from '@/lib/gongwen'
@@ -83,9 +84,18 @@ onBeforeUnmount(() => {
     <div class="panes">
       <button data-pane="chat" class="on">编排台<em id="chatDot" hidden></em></button>
       <button data-pane="script">剧本<b id="paneCount">0</b></button>
+      <button data-pane="art">产物</button>
       <button data-pane="more">资料</button>
       <RouterLink to="/console" class="pane-link" title="工作台：换文档 / 看产物">▤</RouterLink>
       <button class="pane-fold" title="收起编排台（Esc）" @click="emit('update:open', false)">»</button>
+    </div>
+
+    <div class="orchestration-bar">
+      <span id="orchestrationStatus" role="status">尚未编排</span>
+      <div class="orchestration-actions">
+        <button type="button" class="ghost" id="btnOrchestrate">开始编排</button>
+        <button type="button" class="ghost" id="btnPlayScore" hidden>播放全篇</button>
+      </div>
     </div>
 
     <!-- 编排台：对话流 + 底部输入。整页只此一个输入框 -->
@@ -105,24 +115,18 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </details>
-        <input id="chatInput" placeholder="说一句：把时限做成警报 / 第三段换成数字滚动" />
+        <input id="chatInput" aria-label="编排指令" placeholder="例如：突出时限，语气克制一些" />
         <button id="chatSend" title="发送（Enter）">↑</button>
       </div>
     </section>
 
     <!-- 剧本：一行一幕，点开就地调参 -->
     <section class="pane" id="pane-script" hidden>
-      <div class="script-head">
-        <div class="sum"><b id="sumScenes">0</b><span>幕</span></div>
-        <div class="sum"><b id="sumDur">0s</b><span>时长</span></div>
-        <div class="sum"><b id="sumSkills">0</b><span>技能</span></div>
-        <button class="ghost" id="btnReplay">从头演</button>
-      </div>
+      <div id="sceneList" class="scenes"></div>
       <details class="analysis-box" id="analysisBox" hidden>
         <summary><span class="arrow">▶</span>模型读懂了什么</summary>
         <div class="ab-body" id="analysisBody"></div>
       </details>
-      <div id="sceneList" class="scenes"></div>
 
       <!-- 效果库放在剧本面板里：改一幕时就在手边，不用切到「资料」里翻折叠。
            字效（char）改"字怎么动"，批阅/印记（mark）改"纸上多一笔"。 -->
@@ -133,6 +137,12 @@ onBeforeUnmount(() => {
         </summary>
         <div class="skill-grid" id="skillGrid"></div>
       </details>
+    </section>
+
+    <!-- 产物：解析出来能回原文的条目。点一条直接进阅读器停在那一句。
+         它和其余三页共用 panel.css 与 tokens.css，不另立配色。 -->
+    <section class="pane" id="pane-art" hidden>
+      <ArtifactsPane />
     </section>
 
     <!-- 资料：导出与能力开关 -->

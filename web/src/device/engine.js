@@ -407,18 +407,49 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       `<button data-act="${a.act}"${a.arg != null ? ` data-arg="${a.arg}"` : ''}${a.pri ? ' class="pri"' : ''}>${esc(a.label)}</button>`
     ).join('') + '</div>';
   }
+  /* 编排过程：只列真实发生的事件（第几轮、调了什么工具、回执、守护）。
+     不写「正在思考…」这类占位——那会让 24 秒的等待看起来像在演。 */
+  const TRACE_LABEL = {
+    phase: '阶段', round: '请求', reply: '模型', tool: '工具',
+    budget: '回执', nudge: '催办', guard: '守护', fallback: '回退'
+  };
+  function traceHTML(tr, live) {
+    if (!tr || !tr.length) return '';
+    const rows = tr.map(e =>
+      `<div class="tl ${e.t}"><b>${TRACE_LABEL[e.t] || '事件'}</b><span>${esc(e.msg)}</span>`
+      + (e.ms ? `<em>${(e.ms / 1000).toFixed(1)}s</em>` : '') + '</div>').join('');
+    return `<details class="trace"${live ? ' open' : ''}>`
+      + `<summary><i></i>编排过程<span>${tr.length} 条真实事件</span></summary>`
+      + `<div class="tb">${rows}</div></details>`;
+  }
   function chatHTML(m) {
     if (m.kind === 'note') return `<div class="note">${esc(m.text)}</div>`;
     if (m.role === 'me') return `<div class="msg me"><p>${esc(m.text)}</p></div>`;
     return '<div class="msg ai">'
       + `<div class="ai-head"><b>阅读器</b>${m.title ? `<span>${esc(m.title)}</span>` : ''}${m.cost ? `<i class="t">${esc(m.cost)}</i>` : ''}</div>`
       + (m.text ? `<p class="ai-body">${m.html ? m.text : esc(m.text)}</p>` : '')
+      + traceHTML(m.trace, m.title === '编排中')
       + stepsHTML(m.steps)
       + (m.attach ? attachHTML(m.attach) : '')
       + (m.acts ? actsHTML(m.acts) : '')
       + '</div>';
   }
+  function renderOrchestration() {
+    const status = $('#orchestrationStatus');
+    if (!status) return;
+    const busy = state.pipe.head === '编排中';
+    const failed = state.pipe.head === '编排失败';
+    const count = state.scenes.length;
+    status.textContent = busy ? '正在生成剧本…' : failed ? '编排失败，请重试'
+      : count ? count + ' 幕 · ' + (state.total / 1000).toFixed(1) + ' 秒' : '尚未编排';
+    const start = $('#btnOrchestrate');
+    start.disabled = busy;
+    start.textContent = busy ? '编排中' : failed ? '重试' : count ? '重新编排' : '开始编排';
+    $('#btnPlayScore').hidden = busy || !count;
+  }
+
   function renderChat() {
+    renderOrchestration();
     const box = $('#chatList');
     if (!box) return;
     box.innerHTML = state.chat.length
@@ -486,7 +517,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
           role: 'ai',
           text: `正文 ${BLOCKS.length} 段、${len} 字，段已经切好了。要我按段落安排一场表演吗？也可以直接说要求。`,
           acts: [
-            { label: '开始编排', act: 'orchestrate', pri: true },
+            ...($('#btnOrchestrate') ? [] : [{ label: '开始编排', act: 'orchestrate', pri: true }]),
             { label: '重点突出时限', act: 'cmd', arg: '重点突出时限' },
             { label: '克制一些', act: 'cmd', arg: '克制一些' }
           ]
@@ -524,6 +555,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
      八、编排主流程
      --------------------------------------------------------- */
   async function orchestrate() {
+    if ($('#btnOrchestrate')?.disabled) return;
     stopPlay(true);
     /* 一开始编排就清场：画面收回第一页并停演。
        否则点了「开始编排」，台上还在演上一轮的戏，用户分不清眼前是新是旧。
@@ -564,21 +596,37 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     const msg = chatPush({
       role: 'ai', title: '编排中',
       text: '先把正文切成段，再把段落交给模型定表演。',
-      steps: pipeSteps(), t0: Date.now()
+      steps: pipeSteps(), t0: Date.now(), trace: []
     });
     state.runMsg = msg.id;
+
+    /* 事件流：来一条追加一行。120ms 合并一次重绘 —— 不合并的话
+       每来一条就重绘整个对话并跳到底部，滚动条会被拽得发抖。 */
+    let traceTimer = 0;
+    const pushTrace = ev => {
+      if (!ev || !ev.msg) return;
+      msg.trace.push({ t: ev.t || 'phase', msg: String(ev.msg), ms: +ev.ms || 0 });
+      if (traceTimer) return;
+      traceTimer = setTimeout(() => {
+        traceTimer = 0;
+        if (run !== state.runId) return;
+        chatPatch(msg.id, { trace: msg.trace });
+      }, 120);
+    };
 
     let backend = null;
     const tReq = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     try {
-      backend = await aiAnalyze();
+      backend = await aiAnalyze(pushTrace);
     } catch (e) {
+      if (run !== state.runId) return;
       state.pipe.head = '编排失败';
       setPipe('llm', 'fail', '请求失败');
       chatPatch(state.runMsg, {
         title: '编排失败',
         text: '后台没返回：' + e.message + '。没有生成剧本（不拿本地假数据糊）。',
-        steps: pipeSteps()
+        steps: pipeSteps(),
+        trace: msg.trace
       });
       state.runMsg = -1;
       toast('后台编排失败，未生成剧本');
@@ -617,7 +665,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       state.pipe.head = '编排失败';
       setPipe('llm', 'fail', '未返回场次');
       chatPatch(state.runMsg, {
-        title: '编排失败', text: '后台没有返回任何场次，未生成剧本。', steps: pipeSteps()
+        title: '编排失败', text: '后台没有返回任何场次，未生成剧本。', steps: pipeSteps(), trace: msg.trace
       });
       state.runMsg = -1;
       toast('后台未返回剧本');
@@ -661,6 +709,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       cost: ((Date.now() - (msg.t0 || Date.now())) / 1000).toFixed(1) + 's',
       text: notes.join('；') + '。来源：' + srcName,
       steps: pipeSteps(),
+      trace: msg.trace,
       attach: {
         main: scenes.length + ' 幕',
         dur: dur + 's',
@@ -673,7 +722,8 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     state.runMsg = -1;
 
     /* 编完不自动开演：连 AI 刚出的剧本也一样，先让人看清幕表。
-       纸面带到第一幕，起幕由用户点播放决定。 */
+       也不自动跳去「剧本」页：刚展开的编排过程与总结就在对话页，跳走等于把它们盖掉。
+       要看幕表点卡片上的「看剧本」，或切页签。 */
     const chip = $('#pmarks .scm[data-sc="0"]');
     if (chip) chip.scrollIntoView({ block: 'center', behavior: 'smooth' });
     toast(`已生成 ${scenes.length} 幕，点播放开始`);
@@ -902,9 +952,10 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     /* 同段落还有几幕：用户说的「这一段」常常不止一幕，得让他知道重编会动几幕 */
     const samePara = state.scenes.filter(x => x.p === s.p).length;
     const busy = state.aiBusy === i;
+    const compact = !!$('#btnOrchestrate');
     return `<div class="inline" data-in="${i}">
-      <div class="quote">${quoteHTML(s)}</div>
-      ${s.why ? `<div class="why">${esc(cleanWhy(s.why))}</div>` : ''}
+      ${compact ? '' : `<div class="quote">${quoteHTML(s)}</div>`}
+      ${!compact && s.why ? `<div class="why">${esc(cleanWhy(s.why))}</div>` : ''}
       <div class="tarrow">
         <span class="tk">作用</span>
         <b class="tv" title="${esc(s.target || '')}">${s.target ? esc(s.target) : '整段'}</b>
@@ -913,21 +964,24 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
           : `<button class="pick" data-act="pick" data-arg="${i}">在纸上改选</button>`}
       </div>
       <div class="fld"><label>效果</label><select data-f="skill">${skillOptions(s.skill)}</select></div>
+      ${compact ? '<details class="scene-settings"><summary>更多设置</summary>' : ''}
       <div class="fld"><label>强度</label><input type="range" data-f="intensity" min="0.5" max="2" step="0.05" value="${s.intensity || 1}"><b data-v="intensity">${(s.intensity || 1).toFixed(2)}</b></div>
       <div class="fld"><label>时长</label><input type="range" data-f="dur" min="500" max="3000" step="100" value="${s.dur}"><b data-v="dur">${(s.dur / 1000).toFixed(1)}s</b></div>
       <div class="acts">
-        <button class="pri" data-act="audition" data-arg="${i}">试演</button>
+        ${compact ? '' : `<button class="pri" data-act="audition" data-arg="${i}">试演</button>`}
         <button class="danger" data-act="del" data-arg="${i}">删除</button>
       </div>
+      ${compact ? '</details><details class="scene-settings"' + (busy ? ' open' : '') + '><summary>用 AI 修改</summary>' : ''}
       <div class="aire${busy ? ' busy' : ''}">
         <div class="rl"><span>让 AI 重编</span><i>${busy ? '正在等模型…' : '只动你点的这一处'}</i></div>
         <input class="aiq" data-f="aiq" data-arg="${i}" value="${esc(state.aiDraft[i] || '')}"
                placeholder="比如：这一幕太吵，换成克制的手法，落点还是 17 处"${busy ? ' disabled' : ''}>
         <div class="acts">
           <button class="pri" data-act="ai-scene" data-arg="${i}" title="Enter"${busy ? ' disabled' : ''}>只重编这一幕</button>
-          <button data-act="ai-para" data-arg="${i}" title="Ctrl / ⌘ + Enter"${busy ? ' disabled' : ''}>重编第 ${s.p} 段${samePara > 1 ? `（共 ${samePara} 幕）` : ''}</button>
+          <button data-act="ai-para" data-arg="${i}" title="Ctrl / ⌘ + Enter"${busy ? ' disabled' : ''}>重编第 ${compact ? s.p + 1 : s.p} 段${compact || samePara > 1 ? `（共 ${samePara} 幕）` : ''}</button>
         </div>
       </div>
+      ${compact ? '</details>' : ''}
     </div>`;
   }
 
@@ -937,6 +991,10 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     const cnt = $('#paneCount');
     if (cnt) { cnt.textContent = state.scenes.length; cnt.hidden = !state.scenes.length; }
     if (!state.scenes.length) {
+      if ($('#btnOrchestrate')) {
+        box.innerHTML = '<div class="scenes-empty"><b>还没有剧本</b><span>从上方开始编排。</span></div>';
+        return;
+      }
       box.innerHTML = '<div class="scenes-empty"><b>还没有剧本</b><span>在下面说一句「编排这份文档」，或点「从头演」。</span></div>';
       return;
     }
@@ -945,6 +1003,24 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       const tg = /风险|红线|警示/.test(s.tag) ? ' t3' : (/数据|指标|时限/.test(s.tag) ? ' t2' : '');
       const on = i === state.cursor || i === state.openScene;
       const brief = (s.target || blockText(s.p) || '').slice(0, 34);
+      /* 标签要显示出来：幕的 tag（时限/关键数据/风险…）决定了这一幕为什么值得演，
+         只用来给序号着色等于没写。桌面装置页早就显示了，编排台这一支漏了。 */
+      const tagText = String(s.tag || '').trim();
+      const tagHTML = tagText
+        ? `<span class="tg${tg}" title="${esc(tagText)}">${esc(tagText)}</span>`
+        : '';
+      if ($('#btnOrchestrate')) {
+        return `<div class="sc-row score-row${on ? ' on' : ''}" data-i="${i}">
+          <button type="button" class="score-select" data-act="locate" data-arg="${i}" aria-expanded="${i === state.openScene}">
+            <span class="no">${pad(i + 1)}</span>
+            <span class="mid">
+              <strong>${esc(brief || '未指定原文')}</strong>
+              <small class="meta">${tagHTML}<span class="meta-t">第 ${s.p + 1} 段 · ${esc(nm)} · ${(s.dur / 1000).toFixed(1)} 秒</span></small>
+            </span>
+          </button>
+          <button type="button" class="ghost score-play" data-act="audition" data-arg="${i}" aria-label="试演第 ${i + 1} 幕">▶</button>
+        </div>` + (i === state.openScene ? inlineHTML(i) : '');
+      }
       return `<div class="sc-row${on ? ' on' : ''}" data-i="${i}">
           <span class="no">${pad(i + 1)}</span>
           <div class="mid">
@@ -963,7 +1039,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     if (!box) return;
     $$('#sceneList .sc-row').forEach(el => {
       const s = state.scenes[+el.dataset.i];
-      el.onclick = () => selectScene(+el.dataset.i, true);
+      if (!el.classList.contains('score-row')) el.onclick = () => selectScene(+el.dataset.i, true);
       /* 鼠标停在某一幕上，纸面那一段跟着亮一下——先看它在原文哪儿，再决定改不改 */
       el.onmouseenter = () => { const p = s && paraEl(s.p); if (p) p.classList.add('peek'); };
       el.onmouseleave = () => { const p = s && paraEl(s.p); if (p) p.classList.remove('peek'); };
@@ -1007,16 +1083,20 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
         say('第 ' + (i + 1) + ' 幕换成「' + (SKILL_MAP[s.skill] || {}).name + '」，已试演一遍。', { title: '改一幕' });
       };
       const inten = $('[data-f="intensity"]', inl);
-      if (inten) inten.oninput = e => {
-        s.intensity = parseFloat(e.target.value);
-        $('[data-v="intensity"]', inl).textContent = s.intensity.toFixed(2);
-        renderScenes(); notifyScenes(); auditionScene(i);
-      };
+      if (inten) {
+        inten.oninput = e => {
+          s.intensity = parseFloat(e.target.value);
+          $('[data-v="intensity"]', inl).textContent = s.intensity.toFixed(2);
+        };
+        inten.onchange = () => { notifyScenes(); auditionScene(i); };
+      }
       const dur = $('[data-f="dur"]', inl);
       if (dur) dur.oninput = e => {
         s.dur = +e.target.value;
         $('[data-v="dur"]', inl).textContent = (s.dur / 1000).toFixed(1) + 's';
-        recomputeTimeline(); renderMarks(); updateSums(); buildXml(); notifyScenes();
+      };
+      if (dur) dur.onchange = () => {
+        recomputeTimeline(); renderMarks(); updateSums(); buildXml(); notifyScenes(); auditionScene(i);
       };
     });
   }
@@ -1034,7 +1114,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     /* 展开的调参面板比一行高得多：只把行滚进来，面板会掉到视野外，
        用户以为"点了没反应"。展开时把面板一起滚进来。 */
     const inl = document.querySelector('#sceneList .inline');
-    if (inl) inl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (inl && preview) inl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     /* 幕号也带一次滚动：点右栏第 7 幕，纸面要跟着翻到那一段 */
     const chip = $('#pmarks .scm[data-sc="' + i + '"]');
     if (chip && preview) chip.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -1043,7 +1123,18 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
   function doSceneAct(act, i) {
     const n = state.scenes.length;
     if (!n || isNaN(i)) return;
-    if (act === 'audition') { auditionScene(i); return; }
+    if (act === 'locate') {
+      selectScene(i, false);
+      window.dispatchEvent(new CustomEvent('xiyue:stage-locate', { detail: { at: i, scenes: state.scenes.slice() } }));
+      $('#sceneList .score-select[data-arg="' + i + '"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (act === 'audition') {
+      state.cursor = i;
+      highlightScene(i);
+      auditionScene(i);
+      return;
+    }
     if (act === 'ai-scene' || act === 'ai-para') { aiRevise(act === 'ai-para' ? 'para' : 'scene', i); return; }
     if (act === 'pick') {
       /* 选字交给舞台：纸上点哪儿就是哪儿，比在下拉里猜"第几段第几个字"直观。
@@ -1162,9 +1253,12 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
   }
 
   function updateSums() {
-    $('#sumScenes').textContent = state.scenes.length;
-    $('#sumDur').textContent = state.total ? (state.total/1000).toFixed(1).replace(/\.0$/, '') + 's' : '0s';
-    $('#sumSkills').textContent = new Set(state.scenes.map(s => s.skill)).size;
+    if ($('#sumScenes')) {
+      $('#sumScenes').textContent = state.scenes.length;
+      $('#sumDur').textContent = state.total ? (state.total/1000).toFixed(1).replace(/\.0$/, '') + 's' : '0s';
+      $('#sumSkills').textContent = new Set(state.scenes.map(s => s.skill)).size;
+    }
+    renderOrchestration();
     P('#timeTxt').textContent = '00:00 / ' + fmt(state.total);
     if (!state.playing) P('#tlFill').style.width = '0%';
     // 没有剧本就没有可播的东西：阅读界面不该摆一条空的播放器
@@ -1399,8 +1493,72 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     }
   }
 
-  async function aiAnalyze() {
-    const data = await callApi('/api/analyze', docPayload(), 90000);
+  /**
+   * 读 `/api/analyze/stream` 的事件流。
+   * 每个事件都是服务端当场发生的事（第几轮请求、调了什么工具、回执给了什么账目），
+   * 不是定时器编出来的「思考中…」——所以它显示得慢，就是模型真的慢。
+   */
+  async function aiAnalyzeStream(onEvent) {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), 120000);
+    try {
+      let res;
+      try {
+        res = await fetch(apiUrl('/api/analyze/stream'), {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(docPayload())
+        });
+      } catch (e) {
+        throw Object.assign(new Error(e.message), { streamUnsupported: true });
+      }
+      if (res.status === 404 || res.status === 405) {
+        throw Object.assign(new Error('该后端没有流式接口'), { streamUnsupported: true });
+      }
+      if (!res.ok || !res.body) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.detail || ('HTTP ' + res.status));
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      let final = null;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let cut;
+        while ((cut = buf.indexOf('\n\n')) >= 0) {
+          const chunk = buf.slice(0, cut);
+          buf = buf.slice(cut + 2);
+          for (const line of chunk.split('\n')) {
+            if (line.indexOf('data: ') !== 0) continue;
+            let ev;
+            try { ev = JSON.parse(line.slice(6)); } catch (e) { continue; }
+            if (ev.t === 'result') final = ev.data;
+            else if (ev.t === 'error') throw new Error(ev.msg || '编排失败');
+            else if (onEvent) onEvent(ev);
+          }
+        }
+      }
+      if (!final) throw new Error('编排流断开了，没拿到结果');
+      return final;
+    } finally {
+      clearTimeout(to);
+    }
+  }
+
+  async function aiAnalyze(onEvent) {
+    let data;
+    try {
+      data = await aiAnalyzeStream(onEvent);
+    } catch (e) {
+      /* 老后端没有流式接口时退回一次性请求：功能不降级，只是看不到过程 */
+      if (!e || !e.streamUnsupported) throw e;
+      if (onEvent) onEvent({ t: 'phase', msg: '后端不支持事件流，改为一次性请求（看不到中间过程）' });
+      data = await callApi('/api/analyze', docPayload(), 90000);
+    }
     if (data.xml) state.xml = data.xml;
     /* 编排成功后，把这份剧本挂到一个后端 job 上 —— 后续「继续修改」走
        /api/jobs/{id}/chat 让 AI 理解意图定向改，而不是本地正则猜。
@@ -1867,7 +2025,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     state.pane = name;
     if (name === 'chat') state.unread = false;
     $$('.panes button').forEach(b => b.classList.toggle('on', b.dataset.pane === name));
-    ['chat', 'script', 'more'].forEach(k => {
+    ['chat', 'script', 'art', 'more'].forEach(k => {
       const el = $('#pane-' + k);
       if (el) el.hidden = (k !== name);
     });
@@ -1963,6 +2121,12 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       b.onclick = () => switchPane(b.dataset.pane);
     });
 
+    on('#btnOrchestrate', 'click', orchestrate);
+    on('#btnPlayScore', 'click', () => {
+      if (!state.scenes.length) return;
+      switchPane('script');
+      playAll(0);
+    });
     on('#btnReplay', 'click', () => {
       if (!state.scenes.length) { orchestrate(); return; }
       switchPane('script'); playAll(0);

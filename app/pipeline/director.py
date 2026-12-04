@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from .. import config, prompt_store
 from ..llm.factory import create_provider
@@ -42,6 +42,29 @@ MAX_ROUNDS = 6  # 两阶段：1 轮分析 + 批量编排 + 至多两轮补漏（
 MAX_TEXT_PER_PARA = 180
 
 ROLE_LABEL = {"leader": "决策者", "officer": "承办人", "public": "公众"}
+
+# 事件出口：编排过程中真实发生的每一件事都从这里出去（SSE 推给前端）。
+# 只报已经发生的事实（第几轮、调了什么工具、回执说了什么、守护裁了几处），
+# 不推测模型心里在想什么 —— 那部分没法验证，写了就是编。
+EventSink = Callable[[dict], None]
+
+
+def _emit(sink: EventSink | None, kind: str, msg: str, **extra: Any) -> None:
+    if sink is None:
+        return
+    try:
+        sink({"t": kind, "msg": msg, **extra})
+    except Exception:
+        # 前端断开、队列满了都不该影响编排本身
+        pass
+
+
+def _brief_list(items: list[str], top: int = 3) -> str:
+    items = [str(x) for x in items if str(x).strip()]
+    if not items:
+        return ""
+    head = "、".join(items[:top])
+    return head + (f" 等 {len(items)} 项" if len(items) > top else "")
 
 # 提示词已外置到 prompts/*.txt，由 prompt_store 现取现用。
 # 管理页保存后下一次编排即生效，不再需要改代码 / 重启。
@@ -464,14 +487,22 @@ class Director:
         role: str = "officer",
         engine: str = "auto",
         capabilities: Capabilities | None = None,
+        on_event: EventSink | None = None,
     ) -> DirectResult:
         started = time.perf_counter()
         role = role if role in ROLE_LABEL else "officer"
         # 能力协商必须在任何编排路径之前完成：模型工具 enum、提示词目录、规则候选集
         # 都只拿到可演技能，避免「先编排再丢弃」留下空洞。
         negotiation = negotiate(capabilities)
+        _emit(
+            on_event, "phase",
+            f"能力协商：{len(negotiation.allowed)} 种技能可演"
+            + (f"，裁掉 {len(negotiation.drops)} 处客户端画不出的" if negotiation.drops else "，无需裁剪"),
+            ms=int((time.perf_counter() - started) * 1000),
+        )
 
         if engine == "rule":
+            _emit(on_event, "fallback", "按请求强制走规则导演（不调模型）")
             return self._rule_result(doc, role, started, note="按请求强制使用规则导演", negotiation=negotiation)
 
         provider = self._provider
@@ -489,28 +520,43 @@ class Director:
             engine = "llm-tools"
 
         if provider is None:
+            _emit(on_event, "fallback", f"模型未就绪，改走规则导演：{reason or '无可用密钥'}")
             return self._rule_result(doc, role, started, note=reason or "模型未就绪", negotiation=negotiation)
 
         try:
             if engine == "llm-json":
+                _emit(on_event, "round", "模型不支持工具调用，改走 JSON 文本协议")
                 raw, meta = self._run_json(provider, doc, role, negotiation)
                 used_engine = "llm-json"
             else:
-                raw, meta = self._run_tools(provider, doc, role, negotiation)
+                raw, meta = self._run_tools(provider, doc, role, negotiation, on_event)
                 used_engine = "llm-tools" if meta.get("toolCalls") else "llm-json"
         except LlmError as exc:
+            _emit(on_event, "fallback", f"模型调用失败（{exc.category}），改走规则导演")
             return self._rule_result(doc, role, started, note=f"{exc.category}：{exc.message}", negotiation=negotiation)
         except Exception as exc:  # 模型侧任何意外都不该让演示挂掉
+            _emit(on_event, "fallback", f"模型调用异常，改走规则导演：{exc}")
             return self._rule_result(doc, role, started, note=f"模型调用异常：{exc}", negotiation=negotiation)
 
         if not raw:
+            _emit(on_event, "fallback", "模型没有给出任何可用幕，改走规则导演")
             return self._rule_result(doc, role, started, note="模型没有给出任何可用幕，回退规则导演", negotiation=negotiation)
 
+        _emit(on_event, "phase", f"守护层校验：模型提交 {len(raw)} 幕，逐条查技能、段落范围与落点",
+              ms=int((time.perf_counter() - started) * 1000))
         guarded = guard_scenes(raw, doc, source=used_engine, negotiation=negotiation)
         guarded = self._augment_if_short(guarded, doc, role, negotiation)
         # 首末幕的骨架放在最后一步做：补幕会按段落序插入，可能把「红头/文号」的轻入场
         # 顶到第一位；这一步把标题揭示提到开局、落款盖章压到收尾（只补缺与改首末）。
         guarded.scenes = enforce_open_close(guarded.scenes, doc, guarded.fixes, negotiation)
+        cut = len(raw) - len(guarded.scenes)
+        _emit(
+            on_event, "guard",
+            f"通过 {len(guarded.scenes)} 幕"
+            + (f"（提交 {len(raw)} 幕，超预算裁掉 {cut} 幕）" if cut > 0 else "")
+            + f" · 自查改 {len(guarded.fixes)} 处 · 退回 {len(guarded.rejected)} 条",
+            ms=int((time.perf_counter() - started) * 1000),
+        )
 
         meta = {
             **meta,
@@ -540,6 +586,7 @@ class Director:
         doc: DocModel,
         role: str,
         negotiation: Negotiation,
+        on_event: EventSink | None = None,
     ) -> tuple[list[dict], dict]:
         messages: list[dict] = [
             {"role": "system", "content": prompt_store.get("system")},
@@ -564,13 +611,23 @@ class Director:
         analysis: dict | None = None  # 阶段一的文档理解，阶段二据此编排
 
         for _ in range(MAX_ROUNDS):
+            _emit(on_event, "round", f"第 {rounds + 1} 轮：把原文摘要与可演技能目录发给模型", n=rounds + 1)
+            t_round = time.perf_counter()
             result = provider.chat(messages, tools=tools, tool_choice="auto")
             rounds += 1
             tool_calls_seen += len(result.tool_calls)
             for key in usage_total:
                 usage_total[key] += result.usage.get(key, 0)
+            took = time.perf_counter() - t_round
+            _emit(
+                on_event, "reply",
+                f"模型返回：{len(result.tool_calls)} 个工具调用 · {took:.1f}s"
+                + (f" · {result.usage.get('totalTokens')} tokens" if result.usage.get("totalTokens") else ""),
+                ms=int(took * 1000),
+            )
 
             if not result.tool_calls:
+                _emit(on_event, "reply", "模型没有再调工具，改为一次性交出 JSON")
                 parsed = _extract_json(result.content)
                 if parsed:
                     json_scenes, json_analysis = parsed
@@ -594,6 +651,7 @@ class Director:
                 if call.name == "finish":
                     # 还没做阶段一就不许收尾：逼模型先交文档理解
                     if analysis is None:
+                        _emit(on_event, "tool", "模型想直接收尾，被拒：还没交文档理解")
                         messages.append({
                             "role": "tool",
                             "tool_call_id": call.id,
@@ -603,6 +661,7 @@ class Director:
                         })
                         continue
                     finished = True
+                    _emit(on_event, "tool", f"模型宣布收尾，累计提交 {len(collected)} 幕")
                     messages.append(
                         {
                             "role": "tool",
@@ -613,6 +672,17 @@ class Director:
                     continue
                 if call.name == "analyze_document":
                     ack, parsed_analysis = _exec_analyze_document(call.parsed(), doc)
+                    if parsed_analysis is not None:
+                        secs = parsed_analysis.get("structure") or []
+                        anchors = parsed_analysis.get("anchors") or []
+                        _emit(
+                            on_event, "tool",
+                            f"analyze_document → 认定「{parsed_analysis.get('docType') or ack.get('docType') or doc.doc_type}」，"
+                            f"切出 {len(secs)} 节、{len(anchors)} 个文字锚点"
+                            + (f"（{_brief_list([s.get('heading', '') for s in secs])}）" if secs else ""),
+                        )
+                    else:
+                        _emit(on_event, "tool", f"analyze_document → 被拒：{ack.get('error') or '结构不合法'}")
                     messages.append({
                         "role": "tool",
                         "tool_call_id": call.id,
@@ -625,6 +695,7 @@ class Director:
                         messages.append({"role": "user", "content": _format_analysis(analysis, doc)})
                     continue
                 if call.name not in ("add_scene", "add_scenes"):
+                    _emit(on_event, "tool", f"{call.name} → 被拒：未知工具")
                     messages.append(
                         {
                             "role": "tool",
@@ -635,6 +706,7 @@ class Director:
                     continue
                 if analysis is None:
                     # 未分析先编排：拒绝并要它先做阶段一，保证「读懂再演」
+                    _emit(on_event, "tool", "模型想跳过理解直接编排，被拒：要求先交 analyze_document")
                     rejected.append({"reason": "analysis-first", "raw": call.parsed()})
                     messages.append({
                         "role": "tool",
@@ -647,6 +719,7 @@ class Director:
                 if call.name == "add_scenes":
                     batch = call.parsed().get("scenes")
                     if not isinstance(batch, list) or not batch:
+                        _emit(on_event, "tool", "add_scenes → 被拒：scenes 不是非空数组")
                         ack = {"ok": False, "error": "scenes 必须是非空数组，每项一条幕"}
                     else:
                         accepted, errors = 0, []
@@ -662,10 +735,30 @@ class Director:
                         ack = {"ok": accepted > 0, "accepted": accepted, "total": len(collected)}
                         if errors:
                             ack["errors"] = errors[:5]
+                        _emit(
+                            on_event, "tool",
+                            f"add_scenes → 提交 {len(batch)} 幕，接受 {accepted} 幕，累计 {len(collected)} 幕"
+                            + (f"；退回 {len(errors)} 条（{errors[0]}）" if errors else ""),
+                        )
                 else:
                     ack = _exec_add_scene(call.parsed(), doc, collected, rejected)
+                    _emit(
+                        on_event, "tool",
+                        "add_scene → " + (
+                            f"接受这一幕（第 {collected[-1]['p'] + 1} 段），累计 {len(collected)} 幕"
+                            if ack.get("ok") and collected else f"被拒：{ack.get('error') or '不合规'}"),
+                    )
                 # 账目随回执一起给：幕数用到哪儿、重手法剩几次、还有哪几节没演
                 ack.update(_budget_state(analysis, collected, doc))
+                msgs_budget = ack.get("sceneCount")
+                if msgs_budget is not None:
+                    gap = ack.get("uncoveredSections") or []
+                    _emit(
+                        on_event, "budget",
+                        f"回执给模型：幕数 {msgs_budget}/{ack.get('sceneBudget')}"
+                        f" · 重手法剩 {ack.get('heavyLeft')} 个"
+                        + (f" · 未覆盖 {_brief_list(gap)}" if gap else " · 各节已覆盖"),
+                    )
                 messages.append(
                     {"role": "tool", "tool_call_id": call.id, "content": json.dumps(ack, ensure_ascii=False)}
                 )
@@ -680,6 +773,7 @@ class Director:
                 # 直接 break 的话，被漏掉的那几章只能靠规则幕兜，观众就是「整章没演」。
                 if not missing or rounds >= MAX_ROUNDS:
                     break
+                _emit(on_event, "nudge", f"幕数已到上限 {budget}，但还有 {len(missing)} 节没演到，要求换成这些节")
                 messages.append({
                     "role": "user",
                     "content": (
@@ -694,6 +788,9 @@ class Director:
             # 否则模型只会把同一条要素换个技能再演一次（重复但不加密度）。
             nudge = _coverage_nudge(analysis, collected) or prompt_store.get("continue").strip()
             if nudge:
+                gap = _missing_sections(analysis, collected)
+                if gap:
+                    _emit(on_event, "nudge", f"催办：还有 {len(gap)} 节没演到（{_brief_list(gap, 2)}），把缺口摊给模型")
                 messages.append({"role": "user", "content": nudge})
 
         return collected, {

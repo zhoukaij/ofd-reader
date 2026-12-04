@@ -8,13 +8,17 @@
 """
 from __future__ import annotations
 
+import json
+import queue
+import threading
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import config, prompt_store
+from .artifacts import build_artifacts, explain_term, search_document
 from .pipeline import jobs, revisions, spec
 from .llm.presets import list_presets
 from .skills.capabilities import Capabilities
@@ -90,6 +94,29 @@ class AnalyzeIn(BaseModel):
     )
 
 
+class ReaderIn(BaseModel):
+    """阅读增强产物的入参。
+
+    只用 `paragraphs`，与 /api/analyze 同一份契约：前端传的是它已经排好版的段落数组，
+    所以产物里的 p / start 天然和纸上坐标对齐 —— 不需要二次换算，也不会因为前后端
+    两套切段规则不同而整体错位。
+    """
+
+    docId: str = "doc-001"
+    paragraphs: list[ParagraphIn] = Field(default_factory=list)
+
+
+class ReaderSearchIn(ReaderIn):
+    q: str = Field(default="", description="要找的文字")
+    scope: Literal["doc", "section", "kb"] = Field(default="doc", description="doc=全文 / section=当前节 / kb=知识库")
+    section: int | None = Field(default=None, description="scope=section 时的段落下标")
+
+
+class ReaderGlossIn(ReaderIn):
+    term: str = Field(default="", description="要解释的词")
+    context: str = Field(default="", description="上下文句子，暂未参与匹配，留给后续模型释义")
+
+
 class CommandIn(BaseModel):
     docId: str = "doc-001"
     docType: str = ""
@@ -98,6 +125,36 @@ class CommandIn(BaseModel):
     scenes: list[dict] = Field(default_factory=list, description="当前剧本，服务端在它上面做增量修改")
     command: str = ""
     textObjects: list[TextObjectIn] = Field(default_factory=list, description="OFD 文本对象清单，用于重出 textIds")
+
+
+# ---------------- 阅读增强产物 ----------------
+
+
+@app.post("/api/reader/artifacts", summary="阅读增强产物：大纲/摘要/要点/任务/时间轴/数据/术语")
+def reader_artifacts(payload: ReaderIn) -> dict:
+    """全部由规则产出，不调模型；每条带 anchor(p/start/len/quote)，前端据此回跳原文。"""
+    paras = [p.model_dump() for p in payload.paragraphs]
+    try:
+        data = build_artifacts(paras, doc_id=payload.docId)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **data}
+
+
+@app.post("/api/reader/search", summary="文内检索（返回精确到字的命中位置）")
+def reader_search(payload: ReaderSearchIn) -> dict:
+    paras = [p.model_dump() for p in payload.paragraphs]
+    try:
+        data = search_document(paras, payload.q, scope=payload.scope, section=payload.section)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **data}
+
+
+@app.post("/api/reader/gloss", summary="划词解释：文内定义 > 词典 > 未收录")
+def reader_gloss(payload: ReaderGlossIn) -> dict:
+    paras = [p.model_dump() for p in payload.paragraphs]
+    return {"ok": True, **explain_term(paras, payload.term, context=payload.context)}
 
 
 # ---------------- 基础信息 ----------------
@@ -156,6 +213,11 @@ def capability_schema() -> dict:
 
 @app.post("/api/analyze", summary="分析文档并生成表演剧本")
 def analyze(payload: AnalyzeIn) -> dict:
+    return _analyze_impl(payload)
+
+
+def _analyze_impl(payload: AnalyzeIn, on_event=None) -> dict:
+    """编排的唯一实现。同步接口与 SSE 流接口共用，保证两条路结果完全一致。"""
     try:
         caps = Capabilities.from_payload(payload.capabilities)
     except ValueError as exc:
@@ -171,17 +233,69 @@ def analyze(payload: AnalyzeIn) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    if on_event is not None:
+        try:
+            chars = sum(len(p.text) for p in doc.paragraphs)
+            on_event({
+                "t": "phase",
+                "msg": f"服务端重建文档：{len(doc.paragraphs)} 段 · {chars} 字 · 判定「{doc.doc_type}」",
+            })
+        except Exception:
+            pass
+
     engine = payload.engine
     if engine == "llm-tools":
         engine = "auto"  # 契约上允许客户端「优先模型」，但服务端仍保留回退权
 
     director = Director()
-    result = director.direct(doc, role=payload.role, engine=engine, capabilities=caps)
+    result = director.direct(doc, role=payload.role, engine=engine, capabilities=caps, on_event=on_event)
     xml = build_xml(
         result.scenes, doc, role=payload.role, engine=result.engine, doc_id=payload.docId,
         negotiation=result.meta.get("negotiation"),
     )
     return {"ok": True, "analysis": doc.to_public(), **result.to_public(), "xml": xml}
+
+
+@app.post("/api/analyze/stream", summary="分析文档并生成剧本（SSE：边跑边推过程事件）")
+def analyze_stream(payload: AnalyzeIn) -> StreamingResponse:
+    """节点级事件流。
+
+    每一次 emit 都对应服务端真实发生的一步（第几轮请求、模型调了什么工具、
+    回执给了什么账目、守护层裁了几处）。模型返回之前不编任何「思考中…」的假动作。
+    最后一个事件 `result` 携带与 /api/analyze 完全相同的响应体。
+    """
+    q: queue.Queue[Any] = queue.Queue()
+
+    def sink(ev: dict) -> None:
+        q.put(ev)
+
+    def worker() -> None:
+        try:
+            q.put({"t": "result", "data": _analyze_impl(payload, on_event=sink)})
+        except HTTPException as exc:
+            q.put({"t": "error", "msg": str(exc.detail), "status": exc.status_code})
+        except Exception as exc:  # 后台任何异常都要送到前端，不能让它静默等 90 秒
+            q.put({"t": "error", "msg": f"{type(exc).__name__}：{exc}", "status": 500})
+        finally:
+            q.put(None)
+
+    def gen():
+        threading.Thread(target=worker, daemon=True).start()
+        while True:
+            item = q.get()
+            if item is None:
+                break
+            yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",  # 反代不要缓冲，否则事件会攒到最后一起吐
+        },
+    )
 
 
 @app.post("/api/command", summary="自然语言微调：改一幕、去掉一幕、整体调强度")

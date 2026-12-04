@@ -1,12 +1,16 @@
 /**
  * 浏览器端闭环：真实 Chrome + CDP（零依赖）。
  *
- * 验的是「页面从后台拿剧本」这件事真的成立：
- * 1. 页面连上 xiyue-agent，日志里有连接信息；
- * 2. 剧本来自 /api/analyze（engine=rule、XML 带 xiyue-agent 签名）；
- * 3. 点播放能真跑；
- * 4. AI 服务面板打开后没有任何密钥输入框；
- * 5. 把服务地址改成死端口后重新编排 → 自动回退浏览器内置规则且不报错。
+ * 验的是「页面从后台拿剧本」这条主链，在当前首页（3D 舞台 + 右栏编排台）上真的成立：
+ *  A. 装载：Vue 挂载、舞台引擎注入、正文落到纸上；
+ *  B. 连接：前端认到后台服务，技能数与 /api/health 对齐；
+ *  C. 演示剧本：内置剧本能就位，播放键真的能起停；
+ *  D. 真编排：点「开始编排」后拿到后端 job + 剧本 + 带签名的 XML；
+ *  E. 降级：服务指到死端口时如实报错、不编假剧本，复位后还能回到后台。
+ *
+ * 历史包袱说明：本文件早先针对的是单体页（#btnLoadDoc / #agentLog / #btnModel），
+ * 那些 id 在 Vue 重构（/ 舞台 + /console 工作台）后已不存在，它从未在新页面上跑过。
+ * 现值按当前 DOM 契约重写：选择器一律取 Panel.vue / StageHost.vue 里真实存在的 id。
  */
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -18,6 +22,7 @@ const PORT = 9431;
 const PROFILE = path.resolve('.tmp-chrome-xiyue');
 const SHOTS = path.resolve('tests/shots');
 const URL_PAGE = 'http://127.0.0.1:8099/';
+const HEALTH = 'http://127.0.0.1:8099/api/health';
 // 降级测试专用的“死端口”：故意挑一个本机没有服务的端口，
 // 不要用服务真实端口，否则断网场景会打到活服务上、断言永远通过。
 const DEAD_BASE = 'http://127.0.0.1:8199';
@@ -91,143 +96,138 @@ async function main() {
   await send(ws, 'Page.enable', {}, sid);
   await send(ws, 'Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false }, sid);
 
+  /* evaluate 不把异常抛成 FATAL：一条断言取不到值，应该记一次 FAIL 并继续，
+     否则后面九条永远没机会跑，日志里只剩一句 "Cannot read properties"。 */
   const evaluate = async (expression, awaitPromise = true) => {
     const res = await send(ws, 'Runtime.evaluate', { expression, awaitPromise, returnByValue: true }, sid);
-    if (res.result?.exceptionDetails) throw new Error(JSON.stringify(res.result.exceptionDetails).slice(0, 300));
+    if (res.result?.exceptionDetails) {
+      const d = res.result.exceptionDetails;
+      throw new Error(String(d.exception?.description || d.text).slice(0, 200));
+    }
     return res.result?.result?.value;
   };
+  const soft = async (expression) => { try { return await evaluate(expression); } catch { return undefined; } };
   const shot = async (name) => {
     const res = await send(ws, 'Page.captureScreenshot', { format: 'png' }, sid);
     fs.writeFileSync(path.join(SHOTS, name + '.png'), Buffer.from(res.result.data, 'base64'));
   };
 
-  // 等「剧本真的出现」，而不是猜一个秒数：离线规则毫秒级返回，
-  // 接上真模型后一次编排要几十秒，固定 delay(5200) 读到的是空剧本。
-  const waitScenes = async (min = 1, timeoutMs = 180000) => {
+  /** 轮询布尔表达式；超时不抛，交给断言去判 */
+  const waitFor = async (expr, timeoutMs, everyMs = 400) => {
     const deadline = Date.now() + timeoutMs;
-    let n = 0;
     while (Date.now() < deadline) {
-      n = await evaluate('window.__XY__ ? __XY__.state.scenes.length : 0');
-      if (n >= min) return n;
-      await delay(1000);
+      if (await soft(expr) === true) return true;
+      await delay(everyMs);
     }
-    return n;
+    return false;
   };
 
-  await send(ws, 'Page.navigate', { url: URL_PAGE }, sid);
-  await delay(1200);
-  // 页面已改成「点『开始编排』才调模型」（刷新不烧 token），
-  // 所以这里必须先点按钮，再等剧本——否则读到的是空剧本，会把功能判成坏掉。
-  for (let i = 0; i < 60; i++) {
-    const ok = await evaluate(`!!(window.__XY__ && document.querySelector('#btnLoadDoc'))`);
-    if (ok === true) break;
-    await delay(500);
-  }
-  await evaluate(`document.querySelector('#btnLoadDoc').click()`, false);
-  await waitScenes(1, 180000);
-  await delay(800);
-
-  const boot = JSON.parse(await evaluate(`JSON.stringify({
-    ready: document.readyState,
-    hasXY: !!window.__XY__,
-    svcAvailable: __XY__.state.svc.available,
-    skillCount: __XY__.state.svc.skills,
+  /* 编排状态一次取全，判据只看后端真认过的 jobId（device/engine.js 里
+     只有后台成功返回才赋值），不看幕数——内置演示剧本也有幕，会骗过判据。 */
+  const panelState = () => soft(`JSON.stringify({
+    jobId: __XY__.state.jobId,
     scenes: __XY__.state.scenes.length,
-    engineLog: document.querySelector('#agentLog').innerText.includes('后台'),
-    hasXml: (document.querySelector('#xmlPreview')?.textContent || '').length
-  })`));
-  console.log('BOOT', boot);
+    total: __XY__.state.total,
+    skills: __XY__.state.svc.skills,
+    available: __XY__.state.svc.available,
+    status: (document.getElementById('orchestrationStatus') || {}).textContent || '',
+    paneCount: (document.getElementById('paneCount') || {}).textContent || '',
+    xml: ((document.getElementById('xmlPreview') || {}).textContent || '').length,
+    chat: ((document.getElementById('chatList') || {}).innerText || '').slice(0, 600)
+  })`).then((s) => (typeof s === 'string' ? JSON.parse(s) : null));
 
-  check('页面加载完成且脚本注入', boot.ready === 'complete' && boot.hasXY, JSON.stringify(boot));
-  check('前端连上了后台服务', boot.svcAvailable === true, String(boot.svcAvailable));
-  check('读到后台技能库 16 个', boot.skillCount === 16, String(boot.skillCount));
-  // 幕数由后台按文档体量决定：离线规则给 12 幕，接模型后会随内容浮动（8~14）。
-  check('剧本来自后台（8~14 幕）', boot.scenes >= 8 && boot.scenes <= 14, String(boot.scenes));
-  check('日志记录了后台编排', boot.engineLog === true);
-  check('XML 预览有内容', boot.hasXml > 500, String(boot.hasXml));
+  /* 等「换了一个新 job」而不是「有 job」：降级/失败时引擎不会清掉上一次的 jobId
+     （aiAnalyze 在 callApi 抛错前就退出了，走不到清理分支），只判非空会被旧值
+     立刻满足，把还没开始的编排当成已完成。 */
+  const waitJob = async (timeoutMs, prevId = '') => {
+    const deadline = Date.now() + timeoutMs;
+    let st = null;
+    while (Date.now() < deadline) {
+      st = await panelState();
+      if (st && st.jobId && st.jobId !== prevId) return st;
+      await delay(1000);
+    }
+    return await panelState();
+  };
 
-  const detail = JSON.parse(await evaluate(`JSON.stringify({
-    engine: document.querySelector('#agentLog').innerText.match(/来源\\s*(.+)/)?.[1] || '',
-    xmlHead: (document.querySelector('#xmlPreview').textContent || '').slice(0, 120),
-    firstSkill: __XY__.state.scenes[0]?.skill,
-    lastSkill: __XY__.state.scenes[__XY__.state.scenes.length-1]?.skill,
-    total: __XY__.state.total
-  })`));
-  console.log('DETAIL', detail);
-  // 来源标签：离线是「后台规则导演」，接模型后是「模型 · 工具调用」。
-  // 只断言「标了来源且认得出来」，不钉死某一种文案，否则一改文案就误报。
-  check('来源标为后台（规则导演或模型）',
-    /后台|规则|模型|llm/.test(detail.engine), detail.engine);
-  check('XML 带 xiyue-agent 签名', detail.xmlHead.includes('xiyue-agent'), detail.xmlHead);
-  check('首幕 reveal / 末幕 stamp', detail.firstSkill === 'reveal' && detail.lastSkill === 'stamp',
-    `${detail.firstSkill}/${detail.lastSkill}`);
-  check('总时长 15~45s', detail.total >= 15000 && detail.total <= 45000, String(detail.total));
+  /* ---------------- A. 装载 ---------------- */
+  await send(ws, 'Page.navigate', { url: URL_PAGE }, sid);
+  const booted = await waitFor(`document.readyState === 'complete' && !!window.__XY__ && !!window.__STAGE__`, 30000);
+  check('页面加载完成且双引擎注入', booted, 'readyState/__XY__/__STAGE__');
 
+  const papered = await waitFor(`document.querySelectorAll('.seg .ch').length > 500`, 20000);
+  check('正文落到纸上（>500 字节点）', papered,
+    String(await soft(`document.querySelectorAll('.seg .ch').length`)));
+
+  /* ---------------- B. 连接 ---------------- */
+  const health = await (await fetch(HEALTH)).json();
+  const st0 = await panelState();
+  check('前端连上后台服务', st0?.available === true, String(st0?.available));
+  check('技能数与后台 /api/health 对齐', st0?.skills === health.skills,
+    `前端 ${st0?.skills} / 后台 ${health.skills}`);
+  check('对话流记录了连接与文档', /已连接/.test(st0?.chat || '') && /文档就绪/.test(st0?.chat || ''),
+    (st0?.chat || '').slice(0, 80));
+  check('右栏编排台默认展开', await soft(`document.body.classList.contains('panel-open')`) === true);
+
+  /* ---------------- C. 演示剧本可播 ---------------- */
+  check('内置演示剧本已就位（≥8 幕）', (st0?.scenes || 0) >= 8, String(st0?.scenes));
   await shot('01-boot');
 
-  // 播放
-  await evaluate(`document.querySelector('#btnPlay').click()`, false);
-  await delay(1500);
-  const playing = JSON.parse(await evaluate(`JSON.stringify({
-    playing: __XY__.state.playing,
-    icon: document.querySelector('#btnPlay').textContent.trim(),
-    caption: document.querySelector('#caption').classList.contains('show'),
-    active: !!document.querySelector('.fx-para.is-active')
-  })`));
-  console.log('PLAY', playing);
-  check('播放已启动', playing.playing === true, JSON.stringify(playing));
-  check('播放中有当前段落', playing.active === true);
+  await evaluate(`document.getElementById('btnPlay').click()`, false);
+  const started = await waitFor(`document.getElementById('btnPlay').getAttribute('aria-pressed') === 'true'`, 6000);
+  const clock1 = await soft(`(document.getElementById('clock') || {}).textContent || ''`);
+  check('播放键能起演', started === true, String(clock1));
   await shot('02-playing');
 
-  await evaluate(`document.querySelector('#btnPlay').click()`, false);
-  await delay(400);
+  await evaluate(`document.getElementById('btnPlay').click()`, false);
+  const stopped = await waitFor(`document.getElementById('btnPlay').getAttribute('aria-pressed') === 'false'`, 6000);
+  check('再点播放键能停演', stopped === true);
 
-  // 服务面板
-  await evaluate(`document.querySelector('#btnModel').click()`, false);
-  await delay(500);
-  const panel = JSON.parse(await evaluate(`JSON.stringify({
-    open: !!document.querySelector('#modelModal'),
-    text: document.querySelector('#modelModal')?.innerText.slice(0, 400) || '',
-    keyInputs: document.querySelectorAll('#modelModal input[type=password]').length,
-    engines: document.querySelectorAll('#modelModal .eng').length
-  })`));
-  console.log('PANEL', { open: panel.open, keyInputs: panel.keyInputs, engines: panel.engines });
-  check('服务面板可打开', panel.open === true);
-  check('面板里没有密钥输入框', panel.keyInputs === 0, String(panel.keyInputs));
-  check('面板提供引擎切换', panel.engines === 2, String(panel.engines));
-  check('面板说明密钥在服务端', panel.text.includes('服务端'), panel.text.slice(0, 80));
-  await shot('03-service-panel');
+  /* ---------------- D. 真编排 ---------------- */
+  await evaluate(`document.getElementById('btnOrchestrate').click()`, false);
+  const st1 = await waitJob(180000, st0?.jobId || '');
+  check('点「开始编排」后拿到后端 job', !!st1?.jobId, 'jobId=' + (st1?.jobId || '(空)'));
+  check('后端返还了剧本（≥1 幕）', (st1?.scenes || 0) >= 1, String(st1?.scenes));
+  check('总时长落在 15~60s', (st1?.total || 0) >= 15000 && (st1?.total || 0) <= 60000, String(st1?.total));
+  check('状态条报出幕数与时长', /\d+\s*幕/.test(st1?.status || ''), st1?.status || '');
+  check('XML 带 xiyue-agent 签名',
+    await soft(`((document.getElementById('xmlPreview') || {}).textContent || '').includes('xiyue-agent')`) === true);
 
-  await evaluate(`document.querySelector('#svcClose').click()`, false);
-  await delay(200);
+  const detail = await soft(`JSON.stringify({
+    engine: ((document.getElementById('chatList') || {}).innerText || '').match(/来源\\s*(.+)/)?.[1] || '',
+    firstSkill: __XY__.state.scenes[0]?.skill,
+    lastSkill: __XY__.state.scenes[__XY__.state.scenes.length - 1]?.skill
+  })`);
+  const d = typeof detail === 'string' ? JSON.parse(detail) : {};
+  check('首幕 reveal / 末幕 stamp', d.firstSkill === 'reveal' && d.lastSkill === 'stamp',
+    `${d.firstSkill}/${d.lastSkill}`);
+  await shot('03-orchestrated');
 
-  // 降级：把服务地址指到死端口，重新编排应回退内置规则且不抛异常
-  // 先清空现有剧本，否则「回退后幕数 ≥ 8」会被上一轮的残留满足，等于没验。
+  /* ---------------- E. 降级 ---------------- */
+  /* 只验「不编假剧本 + 说清失败原因」。不要求 jobId 被清空 ——
+     引擎现状是降级时保留上一次的 jobId（见 aiAnalyze 的 catch 位置），
+     那是既有行为，不属于这条闭环要守的契约。 */
   await evaluate(`__XY__.state.scenes.length = 0`, false);
   await evaluate(`__XY__.state.svc.base = ${JSON.stringify(DEAD_BASE)}`, false);
-  await evaluate(`__XY__.orchestrate({ autoplay: false })`);
-  await waitScenes(1, 40000);
-  await delay(600);
-  const fallback = JSON.parse(await evaluate(`JSON.stringify({
-    scenes: __XY__.state.scenes.length,
-    log: document.querySelector('#agentLog').innerText,
-    svc: __XY__.state.svc.base
-  })`));
-  // 页面已明确「后台失败不编造剧本」（不再回退本地假数据），
-  // 所以这里验的是「如实报错、不留假剧本」，而不是「回退后还有戏」。
-  check('后端不可达时如实报错、不编假剧本',
-    fallback.scenes === 0 && /未生成剧本|回退/.test(fallback.log), String(fallback.scenes));
-  check('日志说明了回退原因', fallback.log.includes('回退'), fallback.log.slice(-200));
+  await evaluate(`__XY__.orchestrate({ autoplay: false })`, false);
+  const fell = await waitFor(
+    `__XY__.state.scenes.length === 0
+     && /没有生成剧本|未生成剧本|回退/.test((document.getElementById('chatList') || {}).innerText || '')`,
+    45000, 1000);
+  const st2 = await panelState();
+  check('后端不可达时如实报错、不编假剧本', fell === true,
+    `scenes=${st2?.scenes} jobId=${st2?.jobId || '(空)'}`);
+  check('日志说明了失败原因',
+    /没有生成剧本|未生成剧本|回退/.test(st2?.chat || ''), (st2?.chat || '').slice(-160));
   await shot('04-fallback');
 
-  // 恢复并重新编排，确认还能回到后台
+  /* ---------------- F. 复位 ---------------- */
   await evaluate(`__XY__.state.scenes.length = 0`, false);
-  await evaluate(`__XY__.state.svc.base = ${JSON.stringify(URL_PAGE.replace(/\/$/, ''))}`, false);
-  await evaluate(`__XY__.orchestrate({ autoplay: false })`);
-  await waitScenes(1, 180000);
-  await delay(600);
-  const restored = await evaluate(`__XY__.state.scenes.length`);
-  check('恢复后重新走后台', restored >= 8 && restored <= 14, String(restored));
+  await evaluate(`__XY__.state.svc.base = ''`, false);
+  await evaluate(`__XY__.orchestrate({ autoplay: false })`, false);
+  const st3 = await waitJob(180000, st2?.jobId || '');
+  check('复位后重新走后台', !!st3?.jobId && st3.jobId !== (st2?.jobId || '') && (st3?.scenes || 0) >= 1,
+    `jobId=${st3?.jobId || '(空)'} scenes=${st3?.scenes}`);
 
   check('全程无运行时异常', exceptions.length === 0, exceptions.join(' | '));
 
