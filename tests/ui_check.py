@@ -149,6 +149,46 @@ def main() -> int:
     check("字幕条仍走暗场配色（kindColor 分 stage / panel 两套）",
           "kindColor(blk.block.k)" in stage_js and "'panel'" in stage_js, "")
 
+    # ---------- 八、段落聚焦（T-008 ①）----------
+    # 聚焦最怕两件事：状态记在两处（切换时必然不一致）、聚光与压暗各说各话。
+    check("聚焦是引擎里的一份状态，不归各视图自己记",
+          "focusP:null, focusPage:null" in stage_js
+          and "export function focusParagraph" in stage_js
+          and "export function clearParagraphFocus" in stage_js, "")
+    check("压暗挂在整张纸上，用 .cur 排除当前节（段落跨行不会漏）",
+          ".sheet.para-focus .seg:not(.cur){opacity:" in stage_css, "")
+    # 阅读器克隆纸面时曾把 opacity 写成内联 1 —— 内联优先于样式表，压暗规则当场失效，
+    # 表现是"点了没反应"，而 DOM 里 .para-focus 明明在。
+    check("克隆纸面不再写死内联 opacity（否则压暗被内联盖掉）",
+          "sg.style.opacity='';" in stage_js and "sg.style.opacity='1';" not in stage_js, "")
+    check("点标题聚焦整节，不是只剩标题一行亮着",
+          "function focusGroupOf" in stage_js and "bk==='h1'" in stage_js and "bk==='h2'" in stage_js, "")
+    check("Esc 先退聚焦、再退阅读器（一次按键只做一件事）",
+          "if(S.focusP!=null){ clearParagraphFocus(); return; }" in stage_js, "")
+    check("开演时放开聚焦（演出的明暗归时间轴）",
+          "if(v && S.focusP!=null) clearParagraphFocus();" in stage_js, "")
+    check("翻页 / 关阅读器 / 重建阅读器都清聚焦",
+          stage_js.count("clearParagraphFocus(") >= 6, str(stage_js.count("clearParagraphFocus(")))
+    check("StageView 的 Esc 在有聚焦时让给引擎",
+          "engine?.stageState?.focusP != null" in stage_view, "")
+
+    # ---------- 九、批注与关联跟着聚焦走（T-008 ②③）----------
+    reading = read("components/SpatialReading.vue")
+    check("批注按聚焦集合展开，不再整页一次性铺开",
+          "focusSet" in reading and "focusedNotes" in reading
+          and 'class="reader-annotation focused"' in reading, "")
+    check("聚焦时其余批注收成短标记（纸边小点 + 右栏一行）",
+          "annotation-dot" in reading and "reader-other" in reading, "")
+    check("点标题时右栏说「本节批注」，不是「当前段」",
+          "'本节批注'" in reading and "focusSet.size > 1" in reading, "")
+    check("关联原文只做文内关联（不请求外部、不调模型）",
+          "reader-relation" in reading and "paraEntities" in reading
+          and "fetch(" not in reading, "")
+    check("关联条目可点，跳到那一段",
+          "emit('locate', rel.p)" in reading, "")
+    check("StageView 把引擎的聚焦状态透给右栏（含整节范围）",
+          "xiyue:reading-focus" in stage_view and ':focus-range="focusedRange"' in stage_view, "")
+
     print(f"\n{'=' * 50}\n{'全部通过' if not FAIL else '失败: ' + ', '.join(FAIL)}")
     return 0 if not FAIL else 1
 

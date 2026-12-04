@@ -245,7 +245,10 @@ const S = {
   doc:null, K:1, W:0, H:0, R:1500,
   pages:[], blocks:[], beats:[], cams:[], shks:[],
   total:0, T:0, playing:false, speed:1, last:0,
-  actPage:0, beatKey:'', mouse:{x:0,y:0}, mx:0, my:0
+  actPage:0, beatKey:'', mouse:{x:0,y:0}, mx:0, my:0,
+  /* 当前聚焦的段落（文档段落号）与它落在第几页。null = 没有钉住的段落。
+     阅读器与首页纸面共用这一份状态 —— 各自记一份必然会在切换时不一致。 */
+  focusP:null, focusPage:null
 };
 
 /* =========================================================================
@@ -2458,17 +2461,164 @@ function setPersona(key){
    平面的页：正常字号、正常滚动、可选双页对开，不参与时间轴、不参与相机。
    演出可以不解释，文档必须读得清。
    ========================================================================= */
-/* 收掉整段聚光与顶栏语义提示：翻页 / 关阅读器 / 滚动时统一调用 */
+/* 收掉整段聚光与顶栏语义提示：翻页 / 关阅读器 / 滚动时统一调用。
+   有钉住的段落时只收 hover 的语义提示，聚光要还给用户钉的那一段。 */
 function hideRSema(){
   const s=$('#rsema');
+  if(S.focusP!=null){
+    restoreParagraphFocus();
+    if(s){ s.textContent=focusLabel(); s.classList.add('on'); }
+    return;
+  }
   if(s){ s.classList.remove('on'); s.textContent='悬停文段看语义'; }
   if(S.rpages) S.rpages.forEach(r=>{ if(r.spot) r.spot.classList.remove('on','pin'); });
 }
-/* 一整段（跨行也只算一块）共用一次聚光：hover 和右侧批注跳转都走这里 */
+
+/* =========================================================================
+   8.4 段落聚焦：把「当前读到哪一段」变成一个能钉住的状态
+
+   以前文段只有 hover 的瞬时聚光：鼠标一移开就没了，读长公文时眼睛一
+   走神就找不到刚才那句在哪。现在点一下就钉住 —— 当前段保持原色并压一块
+   聚光，同页其他段退到背景，Esc 退出。
+
+   为什么只在同一页内压暗其他段：跨页压暗会让"翻过去的页也是暗的"，
+   而纸叠里每页本来就该是完整的纸；聚焦是"这一页我读到哪"的读法，
+   不是"其余内容作废"。
+   ========================================================================= */
+/** 顶栏里显示的段名：去掉序号、切在第一个标点，避免把「2026年6月20日」截成半截数字 */
+function focusTitle(ref){
+  let t=String(ref?.t||'').trim();
+  t=t.replace(/^[（(]?[一二三四五六七八九十百]+[）)、.．]\s*/,'');
+  t=t.replace(/^[（(]\d+[）)]\s*/,'');
+  t=t.split(/[：:，,。；;]/)[0];
+  return t.slice(0,10);
+}
+function focusLabel(){
+  if(S.focusP==null) return '悬停文段看语义';
+  const list=S.doc?.blocks||[];
+  const i=list.findIndex(b=>b.p===S.focusP);
+  const t=i>=0 ? focusTitle(list[i]) : '';
+  return (t? '「'+t+'」' : '第 '+(i>=0? i+1 : '?')+' 段')+' · 已聚焦 · Esc 退出';
+}
+function publishFocus(){
+  let range=null;
+  if(S.focusP!=null){
+    const ref=(S.doc?.blocks||[]).find(b=>b.p===S.focusP);
+    range=ref? focusGroupOf(ref).map(b=>b.p) : [S.focusP];
+  }
+  window.dispatchEvent(new CustomEvent('xiyue:reading-focus', {
+    detail: S.focusP==null ? null : { p:S.focusP, page:S.focusPage, range }
+  }));
+}
+/**
+ * 聚焦的范围。点一个标题（一、/（一））时，要亮的是它这一整节，
+ * 不是只剩标题那一行 —— 只亮标题等于把正文全压暗，比不聚焦还难读。
+ * 节的范围到下一个同级或更高级标题为止。
+ */
+function focusGroupOf(ref){
+  const list=S.doc?.blocks||[];
+  const i=list.findIndex(b=>b.p===ref.p);
+  if(i<0) return [ref];
+  const k=String(ref.k||'');
+  if(k!=='h1' && k!=='h2') return [ref];
+  const out=[ref];
+  for(let j=i+1;j<list.length;j++){
+    const b=list[j];
+    const bk=String(b.k||'');
+    if(bk==='h1') break;
+    if(k==='h2' && bk==='h2') break;
+    out.push(b);
+  }
+  return out;
+}
+/* 给这一组段落的所有行挂 .cur，并给整张纸打 .para-focus（CSS 据此压暗其他段） */
+function markParagraphFocus(sheet, refs){
+  if(!sheet || !refs || !refs.length) return [];
+  const ids=new Set(refs.flatMap(ref => ref.segIds||[]));
+  sheet.classList.add('para-focus');
+  const cur=[];
+  sheet.querySelectorAll('.seg[data-id]').forEach(sg=>{
+    const on=ids.has(sg.dataset.id);
+    sg.classList.toggle('cur', on);
+    if(on) cur.push(sg);
+  });
+  return cur;
+}
+/** 聚光块要盖住整节：一个节可能跨多个页内块，逐个取 data-b 求并集 */
+function lightFocused(wrap, cur, pin){
+  const bis=[...new Set(cur.map(sg=>sg.dataset.b).filter(v=>v!=null))];
+  if(bis.length) lightBlock(wrap, bis, pin);
+}
+/* hover 别的段之后离开：把聚光移回钉住的那一节，而不是让它留在别处 */
+function restoreParagraphFocus(){
+  if(S.focusP==null) return;
+  const ref=(S.doc?.blocks||[]).find(b=>b.p===S.focusP);
+  if(!ref) return;
+  const rp=S.rpages?.[ref.page];
+  const sheet=rp?.pg.querySelector('.sheet');
+  if(!sheet) return;
+  const cur=[...sheet.querySelectorAll('.seg.cur')];
+  if(cur.length) lightFocused(rp.wrap, cur, false);
+}
+export function clearParagraphFocus(opts={}){
+  if(S.focusP==null) return;
+  S.focusP=null; S.focusPage=null;
+  document.querySelectorAll('.sheet.para-focus').forEach(sh=>{
+    sh.classList.remove('para-focus');
+    sh.querySelectorAll('.seg.cur').forEach(sg=>sg.classList.remove('cur'));
+  });
+  if(S.rpages) S.rpages.forEach(r=>{ if(r.spot) r.spot.classList.remove('on','pin'); });
+  const s=$('#rsema');
+  if(s){ s.classList.remove('on'); s.textContent='悬停文段看语义'; }
+  if(!opts.silent) publishFocus();
+}
+/**
+ * 钉住某一段（标题则钉住整节）。scroll=false 用于「调用方已经自己滚过了」的场景（目录定位）。
+ * 返回是否真的钉住 —— 段落不存在或还没排版时返回 false，调用方别以为成功了。
+ */
+export function focusParagraph(p, opts={}){
+  const ref=(S.doc?.blocks||[]).find(b=>b.p===p);
+  if(!ref || !S.pages?.length) return false;
+  clearParagraphFocus({silent:true});
+  const refs=focusGroupOf(ref);
+  S.focusP=p; S.focusPage=ref.page;
+
+  let cur=[];
+  if(S.readerOpen){
+    const rp=S.rpages?.[ref.page];
+    const sheet=rp?.pg.querySelector('.sheet');
+    cur=markParagraphFocus(sheet, refs);
+    if(rp && cur.length) lightFocused(rp.wrap, cur, true);
+    if(opts.scroll!==false && cur.length){
+      cur[0].scrollIntoView({
+        block:'center',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+      });
+    }
+    if(S.rpages?.length){
+      S.rCur=ref.page;
+      $('#rpage').textContent=(ref.page+1)+' / '+S.rpages.length;
+      publishReadingSheet();
+    }
+  }else{
+    /* 演出中不压暗：正在演的时候页面上每句话的明暗归时间轴管，
+       再叠一层聚焦会让"已经演过 / 还没演到"看不出区别。 */
+    if(S.playing) setPlaying(false);
+    cur=markParagraphFocus(S.pages[ref.page]?.sheet, refs);
+  }
+
+  const s=$('#rsema');
+  if(s){ s.textContent=focusLabel(); s.classList.add('on'); }
+  publishFocus();
+  return true;
+}
+/* 一整段（跨行也只算一块）共用一次聚光：hover 和右侧批注跳转都走这里。
+   bi 支持数组 —— 聚焦一个「节」时，聚光要盖住这一节的所有页内块。 */
 function lightBlock(wrap, bi, pin){
   const rp=(S.rpages||[]).find(r=>r.wrap===wrap);
   if(!rp || !rp.spot) return;
-  const segs=[...wrap.querySelectorAll('.rseg[data-b="'+bi+'"]')];
+  const list=Array.isArray(bi)? bi : [bi];
+  const segs=list.flatMap(b=>[...wrap.querySelectorAll('.rseg[data-b="'+b+'"]')]);
   if(!segs.length) return;
   let l=1e9,t=1e9,rr=0,bb=0;
   segs.forEach(x=>{
@@ -2487,6 +2637,8 @@ function lightBlock(wrap, bi, pin){
 }
 function buildReader(){
   const stack=$('#rstack');
+  /* 重建阅读器 = 换了一批 DOM，旧聚焦节点已经不在文档里，状态跟着清掉 */
+  clearParagraphFocus({silent:true});
   stack.innerHTML='';
   S.rpages=[];
   S.pages.forEach((p,pi)=>{
@@ -2507,7 +2659,9 @@ function buildReader(){
        这个内联样式若被一起克隆进来，阅读器里那一页会整页发虚（第一页最明显）。
        纸页尺寸由 renderPages 的内联 style 给出，这里只清镜头相关的三项。 */
     sh.style.filter='none'; sh.style.opacity='1'; sh.style.transform='none';
-    sh.querySelectorAll('.seg').forEach(sg=>{ sg.style.filter='none'; sg.style.opacity='1'; });
+    /* 只清"镜头"的透明度，不要写死成 1：段落聚焦靠 .sheet.para-focus 压暗
+       其他段，一个内联 opacity:1 会把那条规则整个盖掉（读起来像没生效）。 */
+    sh.querySelectorAll('.seg').forEach(sg=>{ sg.style.filter='none'; sg.style.opacity=''; });
     const sl=sh.querySelector('.seal'); if(sl){ sl.style.opacity='1'; sl.style.transform='translate(-50%,-50%) rotate(-9deg)'; }
 
     /* 整段共用一块聚光层：放在 .seg(z=3) 下方，绝不逐行画边框。 */
@@ -2575,6 +2729,8 @@ function rGoto(dir){
   if(!S.rpages) return;
   const i=clamp((S.rCur==null?0:S.rCur)+dir, 0, S.rpages.length-1);
   if(i===S.rCur) return;
+  /* 翻页就把聚焦放掉：钉住的是"这一页的这一段"，翻走之后它已经不在这张纸上了 */
+  clearParagraphFocus();
   hideRSema();
   /* 翻页动画：先把"半页纸"卷过去，再落地滚动。dir>0 向下翻（下一页），dir<0 向上翻回。
      滚动用 auto 瞬间到位 —— 翻页动画本身已经给了过渡，滚动再 smooth 会和 updateRPage 竞态
@@ -2643,6 +2799,7 @@ function openReader(){
 function closeReader(){
   if(!S.readerOpen) return;
   S.readerOpen=false;
+  clearParagraphFocus();
   hideRSema();
   $('#reader').classList.remove('on');
   $('#btnRead').classList.remove('on');
@@ -2704,6 +2861,8 @@ function seek(t){
 }
 function setPlaying(v){
   if(v) S.pages?.forEach(p => p.chars.forEach(c => c.el.classList.remove('scene-located')));
+  /* 开演就放开聚焦：演出的明暗归时间轴，纸上留一层"只有这段亮"会打架 */
+  if(v && S.focusP!=null) clearParagraphFocus();
   S.playing=v;
   /* 继续播放就交还时间轴：不再锁在某一页，也不再受单幕试演终点约束。
      auditionScene 会在 setPlaying(true) 之后重新设终点，所以只有它自己的试演留得住。 */
@@ -2735,7 +2894,11 @@ addEventListener('keydown', e=>{
      f 会弹阅读器、空格会开演、方向键会切幕 —— 打字变成了操作演出，用户以为输入框坏了。 */
   if(shortcutBlocked(e.target)) return;
   if(e.code==='KeyF'){ e.preventDefault(); S.readerOpen? closeReader() : openReader(); return; }
-  if(e.code==='Escape' && S.readerOpen){ closeReader(); return; }
+  /* Esc 先退聚焦，再退阅读器：一次按键只做一件事，别让"想放开这段"顺手把阅读器也关了 */
+  if(e.code==='Escape'){
+    if(S.focusP!=null){ clearParagraphFocus(); return; }
+    if(S.readerOpen){ closeReader(); return; }
+  }
   /* 阅读器内翻页：↑/↓ 与 PageUp/PageDown 翻页，不干扰演出态的箭头切幕 */
   if(S.readerOpen && (e.code==='ArrowDown'||e.code==='PageDown')){ e.preventDefault(); rGoto(1); return; }
   if(S.readerOpen && (e.code==='ArrowUp'||e.code==='PageUp')){ e.preventDefault(); rGoto(-1); return; }
@@ -2816,6 +2979,16 @@ function bind(){
       if(other && (other===sg || other.dataset.b===sg.dataset.b)) return;
     }
     hideRSema();
+  });
+  /* 点一段就钉住它。拖选文字也会在 mouseup 后补一个 click，
+     用"选区非空"把它们分开：正在选字的人不该被压暗半页。 */
+  rstack.addEventListener('click', e=>{
+    const sg=e.target.closest('.rseg');
+    if(!sg || sg.dataset.id==null) return;
+    const sel=getSelection();
+    if(sel && !sel.isCollapsed && String(sel).trim()) return;
+    const ref=(S.doc?.blocks||[]).find(b=>(b.segIds||[]).includes(sg.dataset.id));
+    if(ref) focusParagraph(ref.p, { scroll:false });
   });
   $('#btnSound').onclick=()=>{
     if(!AU.on){ if(!auBoot()) return; if(AU.ctx.state==='suspended') AU.ctx.resume(); AU.on=true; AU.lastT=S.T; }
@@ -3452,6 +3625,9 @@ export function locateParagraph(p){
     S.rCur = ref.page;
     $('#rpage').textContent = (ref.page + 1) + ' / ' + S.rpages.length;
     publishReadingSheet();
+    /* 定位到一段 = 也就把这一段钉住：目录跳章节、批注跳原句都走这里，
+       不另设"定位但不聚焦"的入口 —— 那会让同一次点击有两种说法。 */
+    focusParagraph(p, { scroll: false });
     return;
   }
   const previous = S.actPage;
@@ -3475,6 +3651,7 @@ export function locateParagraph(p){
     ], { duration: 420, easing: 'cubic-bezier(.18,.76,.28,1)' });
   }
   paint();
+  focusParagraph(p, { scroll: false });
 }
 
 function paintScriptLayer(){

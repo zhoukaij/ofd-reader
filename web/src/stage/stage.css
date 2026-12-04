@@ -944,6 +944,13 @@ footer{
 /* 从右侧批注栏点回来时，聚光多闪一下，明确"跳到这一段" */
 .rspot.pin{box-shadow:inset 2px 0 0 rgba(178,39,27,.95), 0 0 26px rgba(229,180,92,.24)}
 
+/* 段落聚焦：同一页里其他段退到背景，当前段保持原色并留着聚光。
+   压暗挂在纸（.sheet.para-focus）上、用 .cur 排除当前段，而不是给每个
+   非当前段算一遍 —— 段落跨行、跨 seg，逐节点算必然漏。 */
+.sheet.para-focus .seg{transition:opacity .22s ease}
+.sheet.para-focus .seg:not(.cur){opacity:.40}
+.sheet.para-focus .seg.cur{opacity:1}
+
 /* 语义信息放在顶栏，不悬在纸上 —— 任何浮层压正文都是错的 */
 #rsema{
   font:11px/1.4 "Songti SC",SimSun,serif; color:var(--muted);

@@ -13,16 +13,23 @@ import { blockText, type GongwenBlock } from '@/lib/gongwen'
 import type { StageBlockRef } from '@/stage/model/typeset'
 
 type Field = { kind: 'deadline' | 'owner'; label: string; value: string }
+type Relation = { p: number; page: number; hits: string[]; snippet: string }
+
 const props = defineProps<{
   blocks: GongwenBlock[]
   layout?: StageBlockRef[]
   paper: ReadingSheet | null
+  /** 引擎钉住的段落号。null = 没有聚焦，右栏按整页汇总。 */
+  focus?: number | null
+  /** 这一节包含的全部段落（点标题时不止一段）；缺省时按 focus 单段处理。 */
+  focusRange?: number[] | null
 }>()
 const emit = defineEmits<{
   locate: [paragraph: number]
   mark: [notes: { p: number; terms: string[] }[]]
 }>()
 
+/* ---------------- 时限 / 责任主体：只看原文已有的字，不推断 ---------------- */
 const notes = computed(() => {
   const entries = new Map<number, Field[]>()
   props.blocks.forEach((block, p) => {
@@ -41,17 +48,31 @@ const notes = computed(() => {
 })
 
 // 段落可能跨页，只展示当前页实际排出的字段。
-const visibleNotes = computed(() => (props.paper?.points ?? []).flatMap(point => {
+const pageNotes = computed(() => (props.paper?.points ?? []).flatMap(point => {
   const fields = notes.value.get(point.p)?.filter(field => point.text.includes(field.value))
   return fields?.length ? [{ ...point, fields }] : []
 }).sort((a, b) => a.top - b.top))
+
+/** 聚焦的段落集合：点标题时是一整节，点正文时就是那一段 */
+const focusSet = computed(() => {
+  if (props.focusRange?.length) return new Set(props.focusRange)
+  return props.focus == null ? new Set<number>() : new Set([props.focus])
+})
+const focusing = computed(() => focusSet.value.size > 0)
+/** 聚焦的内容是否就在当前这一页（跨页段落可能不在） */
+const focusOnPage = computed(() => (props.paper?.points ?? []).some(point => focusSet.value.has(point.p)))
+const focusedNotes = computed(() => pageNotes.value.filter(note => focusSet.value.has(note.p)))
+/** 聚焦时其余批注收成短标记，仍然可点 —— 它们是本页其它段落的责任/时限 */
+const otherNotes = computed(() => (focusing.value ? pageNotes.value.filter(note => !focusSet.value.has(note.p)) : []))
+/** 纸面上真正展开的卡片 */
+const shownNotes = computed(() => (focusing.value ? focusedNotes.value : pageNotes.value))
 
 // 先顺着原文锚点排卡，再从页底回推。引线保留锚点，卡片让位时也不会指向别段。
 const placedNotes = computed(() => {
   const pageHeight = props.paper?.sheet.offsetHeight ?? 0
   const result: { p: number; fields: Field[]; anchor: number; y: number; height: number }[] = []
   let bottom = 4
-  for (const note of visibleNotes.value) {
+  for (const note of shownNotes.value) {
     const fields = [note.fields.find(field => field.kind === 'deadline'), note.fields.find(field => field.kind === 'owner')]
       .filter((field): field is Field => !!field)
     const height = 12 + fields.length * 18
@@ -100,7 +121,67 @@ function goTo(p: number): void {
   emit('locate', p)
 }
 
-watch(visibleNotes, (entries) => {
+/* ---------------- 关联原文：同一份文件里还提到同一机构 / 同一文号的段落 ----------------
+   只做文内关联：公文里「某局负责」往往在好几段重复出现，读到一处想核另一处，
+   靠人眼翻页最费时间。不做外部知识、不调模型 —— 关联的每一条都是原文里真有的字。 */
+const ENTITY_RES = [
+  /[\p{Script=Han}]{2,10}(?:分局|局|办公室|委员会|指挥部|人民政府)/gu,
+  /[\p{Script=Han}]{2,8}〔\d{4}〕\d{1,3}号/gu,
+]
+/** 「本局 / 该办 / 各单位」是回指，不是可用于关联的实体名 */
+const ANAPHORA = /^(本|该|各|上|下|我|贵)/
+/** 正则会把前面的动词一起吃进来（"报市水源地保护办公室"），逐字剥掉左侧的谓词 */
+const LEAD_STOP = new Set(['报', '送', '前', '后', '由', '经', '向', '至', '到', '在', '与', '和', '及', '请', '要', '须', '应', '对', '为', '的', '了', '是', '有', '并', '即', '均', '按', '据', '从', '将', '把', '于', '给', '让', '使', '被', '同', '随'])
+
+function trimLead(word: string): string {
+  let out = word
+  while (out.length > 3 && LEAD_STOP.has(out[0])) out = out.slice(1)
+  return out
+}
+
+function entitiesOf(text: string): string[] {
+  const out: string[] = []
+  for (const re of ENTITY_RES) {
+    for (const match of text.matchAll(re)) {
+      const word = trimLead(match[0])
+      if (ANAPHORA.test(word)) continue
+      if (!out.includes(word)) out.push(word)
+    }
+  }
+  return out
+}
+
+const paraEntities = computed(() => {
+  const map = new Map<number, string[]>()
+  props.blocks.forEach((block, p) => {
+    const words = entitiesOf(blockText(block))
+    if (words.length) map.set(p, words)
+  })
+  return map
+})
+
+const relations = computed<Relation[]>(() => {
+  if (!focusSet.value.size) return []
+  const mine = new Set([...focusSet.value].flatMap(p => paraEntities.value.get(p) ?? []))
+  if (!mine.size) return []
+  const pageOf = new Map(props.layout?.map(block => [block.p, block.page]))
+  const out: Relation[] = []
+  paraEntities.value.forEach((words, p) => {
+    if (focusSet.value.has(p)) return
+    const hits = words.filter(word => mine.has(word))
+    if (!hits.length) return
+    const page = pageOf.get(p)
+    if (page == null) return
+    const text = blockText(props.blocks[p]).replace(/\s+/g, ' ').trim()
+    out.push({ p, page, hits, snippet: text.length > 52 ? text.slice(0, 52) + '…' : text })
+  })
+  // 命中多的在前；同样多时同页的在先 —— 就在眼前的比要翻页的更该先看。
+  return out
+    .sort((a, b) => (b.hits.length - a.hits.length) || (a.page - b.page))
+    .slice(0, 6)
+})
+
+watch(shownNotes, (entries) => {
   emit('mark', entries.map(note => ({ p: note.p, terms: note.fields.map(field => field.value) })))
 }, { immediate: true, flush: 'post' })
 </script>
@@ -119,11 +200,14 @@ watch(visibleNotes, (entries) => {
   </Teleport>
 
   <Teleport v-if="paper && !paper.reader && paper.sheet.parentElement" :to="paper.sheet.parentElement">
-    <div v-if="placedNotes.length" class="page-annotations" aria-label="本页批注">
+    <div v-if="placedNotes.length || otherNotes.length" class="page-annotations" aria-label="本页批注">
       <svg class="annotation-links" aria-hidden="true">
         <path v-for="note in placedNotes" :key="note.p" pathLength="1"
           :d="'M 0 ' + note.anchor + ' C 9 ' + note.anchor + ', 14 ' + (note.y + note.height / 2) + ', 24 ' + (note.y + note.height / 2)" />
       </svg>
+      <!-- 聚焦时其余段落只留一道短线，不占纸边：它们还在，但不再抢当前段的位置 -->
+      <i v-for="note in otherNotes" :key="'dot-' + note.p" class="annotation-dot"
+        :style="{ top: note.top + 7 + 'px' }" :title="note.fields.map(f => f.label + ' ' + f.value).join(' · ')"></i>
       <dl v-for="(note, i) in placedNotes" :key="paper.page + '-' + note.p" class="annotation-card"
         :style="{ top: note.y + 'px', height: note.height + 'px', '--delay': Math.min(i, 5) * 45 + 'ms' }">
         <div v-for="field in note.fields" :key="field.kind" :data-kind="field.kind">
@@ -135,14 +219,45 @@ watch(visibleNotes, (entries) => {
 
   <Teleport v-if="paper?.reader" to="#rnotes">
     <div class="reader-annotations">
-      <h2>本页批注 <span>第 {{ paper.page + 1 }} 页</span></h2>
-      <dl v-for="note in visibleNotes" :key="paper.page + '-' + note.p" class="reader-annotation">
-        <div v-for="field in note.fields" :key="field.label + field.value" :data-kind="field.kind">
-          <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+      <h2 v-if="!focusing">本页批注 <span>第 {{ paper.page + 1 }} 页</span></h2>
+      <h2 v-else>{{ focusSet.size > 1 ? '本节批注' : '当前段批注' }} <span>第 {{ paper.page + 1 }} 页</span></h2>
+
+      <template v-if="!focusing">
+        <dl v-for="note in pageNotes" :key="paper.page + '-' + note.p" class="reader-annotation">
+          <div v-for="field in note.fields" :key="field.label + field.value" :data-kind="field.kind">
+            <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+          </div>
+        </dl>
+        <p v-if="!pageNotes.length">本页暂无责任与时限批注。</p>
+      </template>
+
+      <template v-else>
+        <dl v-for="note in focusedNotes" :key="'f-' + note.p" class="reader-annotation focused">
+          <div v-for="field in note.fields" :key="field.label + field.value" :data-kind="field.kind">
+            <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+          </div>
+        </dl>
+        <p v-if="!focusedNotes.length">{{ focusOnPage ? '本节无时限与责任字段。' : '当前段不在本页。' }}</p>
+
+        <div v-if="otherNotes.length" class="reader-others">
+          <h3>本页其他 <span>{{ otherNotes.length }}</span></h3>
+          <button v-for="note in otherNotes" :key="'o-' + note.p" type="button" class="reader-other"
+            @click="emit('locate', note.p)">
+            <span class="ro-p">第 {{ note.p + 1 }} 段</span>
+            <span class="ro-t">{{ note.fields.map(f => f.value).join(' · ') }}</span>
+          </button>
         </div>
-      </dl>
-      <p v-if="!visibleNotes.length">本页暂无责任与时限批注。</p>
+      </template>
     </div>
+
+    <section v-if="relations.length" class="reader-relations" aria-label="关联原文">
+      <h2>关联原文 <span>{{ relations.length }} 处</span></h2>
+      <button v-for="rel in relations" :key="'rel-' + rel.p" type="button" class="reader-relation"
+        @click="emit('locate', rel.p)">
+        <span class="rr-top"><b>{{ rel.hits.join(' · ') }}</b><i>第 {{ rel.p + 1 }} 段</i></span>
+        <span class="rr-text">{{ rel.snippet }}</span>
+      </button>
+    </section>
   </Teleport>
 </template>
 

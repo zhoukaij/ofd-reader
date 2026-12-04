@@ -3,7 +3,7 @@
   width: min(11vw, 155px); overflow: auto; overscroll-behavior: contain;
   color: var(--ink); font: 12px var(--ui); scrollbar-width: thin;
 }
-.reading-directory h2, .reader-annotations h2 {
+.reading-directory h2, .reader-annotations h2, .reader-relations h2 {
   margin: 0; padding: 7px 10px 12px; font: 600 13px var(--ui); color: var(--gold2);
 }
 .reading-directory ol { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--line2); }
@@ -61,7 +61,54 @@
   margin-bottom: 9px; padding: 8px 10px; font: 12px/1.65 var(--ui);
   animation: card-in .37s ease-out both;
 }
+/* 当前段的那一张：左缘一道金线，和纸上的聚光同一处指向 */
+.reader-annotation.focused {
+  border-color: var(--gold-line, rgba(229,180,92,.42));
+  box-shadow: inset 2px 0 0 var(--gold, #E5B45C);
+}
 .reader-annotation dd { margin: 0; overflow-wrap: anywhere; }
+
+/* 聚焦时本页其余批注：一行一条，可点着跳过去 */
+.reader-others { margin-top: 14px; }
+.reader-others h3 {
+  margin: 0 0 7px; font: 400 11px var(--ui); letter-spacing: .1em;
+  color: var(--dim); display: flex; gap: 6px; align-items: baseline;
+}
+.reader-others h3 span { color: var(--gold2); }
+.reader-other {
+  display: block; width: 100%; margin-bottom: 5px; padding: 5px 7px;
+  border: 1px solid var(--line2); border-radius: 5px; background: transparent;
+  color: var(--dim); font: 11px/1.5 var(--ui); text-align: left; cursor: pointer;
+}
+.reader-other:hover { color: var(--ink); border-color: var(--gold-line, rgba(229,180,92,.35)); }
+.reader-other .ro-p { color: var(--gold2); margin-right: 6px; }
+.reader-other .ro-t { color: var(--dim); }
+
+/* 关联原文：读一处、核另一处 */
+.reader-relations { margin-top: 18px; padding-top: 2px; border-top: 1px solid var(--line2); }
+.reader-relations h2 { padding-left: 0; display: flex; justify-content: space-between; align-items: baseline; }
+.reader-relations h2 span { color: var(--dim); font-weight: 400; }
+.reader-relation {
+  display: block; width: 100%; margin-bottom: 7px; padding: 7px 9px;
+  border: 1px solid var(--line2); border-radius: 6px; background: rgba(255,255,255,.02);
+  color: var(--ink); font: 11px/1.6 var(--ui); text-align: left; cursor: pointer;
+}
+.reader-relation:hover { border-color: var(--gold-line, rgba(229,180,92,.42)); background: rgba(229,180,92,.06); }
+.reader-relation .rr-top { display: flex; gap: 8px; align-items: baseline; margin-bottom: 2px; }
+.reader-relation .rr-top b { color: var(--gold2); font-weight: 600; }
+.reader-relation .rr-top i { margin-left: auto; font-style: normal; color: var(--dim); font-size: 10.5px; }
+.reader-relation .rr-text { color: var(--dim); display: block; overflow-wrap: anywhere; }
+
+/* 纸边短标记：聚焦时其余段落只留一道线 + 一个点，不展开卡片 */
+.annotation-dot {
+  position: absolute; left: 0; width: 15px; height: 1px;
+  background: var(--annot-line, rgba(229,180,92,.45));
+}
+.annotation-dot::after {
+  content: ""; position: absolute; right: 0; top: -1.5px;
+  width: 4px; height: 4px; border-radius: 50%;
+  background: var(--annot-line, rgba(229,180,92,.45));
+}
 @keyframes card-in {
   0% { opacity: 0; transform: perspective(500px) translate3d(-13px,4px,-30px) rotateY(-36deg); }
   72% { opacity: 1; transform: perspective(500px) translate3d(2px,-1px,15px) rotateY(3deg); }

@@ -40,7 +40,7 @@ interface Engine {
   resetStage(): void
   holdStage(): void
   refreshStageLayout(): void
-  stageState: { doc?: unknown }
+  stageState: { doc?: unknown; focusP?: number | null }
 }
 
 const route = useRoute()
@@ -49,6 +49,11 @@ const docStore = useDocStore()
 /** 编排台默认打开：打开就要能编，不用先找入口 */
 const panelOpen = ref(window.innerWidth >= 1100)
 const readingSheet = shallowRef<ReadingSheet | null>(null)
+/* 引擎钉住的段落号：null = 没有聚焦。批注与关联都跟着它走，
+   所以这里必须是引擎那份状态的回声，不能自己算。
+   range 是"这一节"的全部段落（点标题时会有多段），批注按整节展开。 */
+const focusedP = ref<number | null>(null)
+const focusedRange = ref<number[] | null>(null)
 let engine: Engine | null = null
 let timer: number | null = null
 let pendingRead = false
@@ -102,6 +107,13 @@ function markReadingText(notes: { p: number; terms: string[] }[]): void {
   engine?.markReadingText(notes)
 }
 
+/** 引擎钉住 / 放开某一段时回传，右栏批注据此只展开当前段 */
+const onReadingFocus = (e: Event): void => {
+  const detail = (e as CustomEvent<{ p: number; page: number; range?: number[] } | null>).detail
+  focusedP.value = detail?.p ?? null
+  focusedRange.value = detail ? detail.range ?? [detail.p] : null
+}
+
 /* ---------- 编排台 → 舞台 ---------- */
 /** 引擎派发「打开编排台」：带 pane 时还要处理剧本 tab 的暂停 */
 const onPanelReq = (e: Event): void => {
@@ -149,6 +161,9 @@ const onKey = (e: KeyboardEvent): void => {
   if (e.key !== 'Escape' || !panelOpen.value) return
   /* 在输入框里按 Esc 是「取消这次输入」，不是「把整个编排台关掉」 */
   if (shortcutBlocked(e.target)) return
+  /* 有段落聚焦时，这一次 Esc 归引擎（先退聚焦）。否则「想放开这一段」
+     会顺手把编排台也关了，一次按键做两件事。 */
+  if (engine?.stageState?.focusP != null) return
   panelOpen.value = false
 }
 
@@ -162,6 +177,7 @@ onMounted(async () => {
   window.addEventListener('xiyue:pick-target', onPickTarget)
   window.addEventListener('xiyue:goto-console', onGotoConsole)
   window.addEventListener('xiyue:reading-sheet', syncReadingSheet)
+  window.addEventListener('xiyue:reading-focus', onReadingFocus)
   window.addEventListener('keydown', onKey)
   await start()
   if (pendingRead) {
@@ -225,6 +241,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('xiyue:pick-target', onPickTarget)
   window.removeEventListener('xiyue:goto-console', onGotoConsole)
   window.removeEventListener('xiyue:reading-sheet', syncReadingSheet)
+  window.removeEventListener('xiyue:reading-focus', onReadingFocus)
   window.removeEventListener('keydown', onKey)
   if (timer) window.clearTimeout(timer)
 })
@@ -234,7 +251,7 @@ onBeforeUnmount(() => {
   <StageHost />
   <Panel :open="panelOpen" @update:open="panelOpen = $event" />
   <SpatialReading v-if="docStore.hasDoc" :blocks="docStore.blocks" :layout="docStore.doc?.blocks"
-    :paper="readingSheet" @mark="markReadingText" @locate="locateParagraph" />
+    :paper="readingSheet" :focus="focusedP" :focus-range="focusedRange" @mark="markReadingText" @locate="locateParagraph" />
 
   <!-- 示例正文可以默认就位，但没编排过就只摆纸不出戏。
        大空态只在真的没有正文时出现；只有正文、没有剧本时，一条窄状态条就够，
