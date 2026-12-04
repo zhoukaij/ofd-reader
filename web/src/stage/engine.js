@@ -3368,12 +3368,16 @@ export function locateScene(n){
   S.auditionEnd = 0;
   S.audition = 0;
   S.auditionScene = null;
-  S.pagePin = beat.page ?? 0;
+  const pin = clamp(beat.page ?? 0, 0, Math.max(0, (S.pages || []).length - 1));
   S.T = beat.t0 + beat.dur;
   S.calm = 1;
   resetAll();
+  /* pagePin 必须在 resetAll 之后再设：它末尾会把 pagePin 清成 null（把翻页权交还时间轴）。
+     先设后清等于没锁页 —— 更隐蔽的是下面 S.pages[null] 直接 undefined，
+     整段 forEach 静默跳过，剧本点一行只跳时间、纸上一个标记都不出现。 */
+  S.pagePin = pin;
   paint();
-  S.pages[S.pagePin]?.chars.forEach(c => {
+  S.pages[pin]?.chars.forEach(c => {
     if (c.scene === n) c.el.classList.add('scene-located');
   });
 }
