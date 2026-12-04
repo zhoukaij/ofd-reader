@@ -3618,16 +3618,68 @@ export function markReadingText(notes) {
   if (!page || !sheet) return;
   sheet.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
   const refs = new Map((S.doc?.blocks || []).map(ref => [ref.p, ref]));
-  for (const { p, terms } of notes) {
+  for (const { p, terms, annos } of notes) {
     const ref = refs.get(p);
     if (!ref) continue;
     const chars = readingSegments(ref, page, sheet);
     const text = chars.map(el => el.textContent).join('');
-    for (const term of terms) {
+    for (const term of terms || []) {
       const at = text.indexOf(term);
       if (at >= 0) chars.slice(at, at + term.length).forEach(el => el.classList.add('reading-annotated'));
     }
+    /* 手动批注带段内偏移：同一句话在一段里出现两次时，只标人选中的那一处。
+       偏移对不上（正文改过、或跨了排版）再退回按原文找第一处。 */
+    for (const a of annos || []) {
+      if (!a || !a.quote) continue;
+      const at = (a.start >= 0 && text.slice(a.start, a.start + a.quote.length) === a.quote)
+        ? a.start : text.indexOf(a.quote);
+      if (at >= 0) chars.slice(at, at + a.quote.length).forEach(el => el.classList.add('reading-annotated'));
+    }
   }
+}
+
+/**
+ * 当前纸面上被选中的那段文字 —— 手动批注的入口。
+ *
+ * 只认"起点在当前纸面里"的选区，并且只取起点所在那一段：
+ * 批注是按段落存的，跨段选择如果整段收下，卡片就不知道该挂在哪一段。
+ * 返回的 start / len 是段内字符偏移，用来把批注标回同一处（同段有重复句时才分得清）。
+ */
+export function readingSelection() {
+  const sel = typeof getSelection === 'function' ? getSelection() : null;
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  const reader = !!S.readerOpen;
+  const page = S.pages?.[reader ? S.rCur ?? 0 : S.actPage];
+  const sheet = __readingSheet
+    || (reader ? S.rpages?.[S.rCur ?? 0]?.pg.querySelector('.sheet') : page?.sheet);
+  if (!page || !sheet) return null;
+  const startNode = range.startContainer;
+  const root = startNode.nodeType === 1 ? startNode : startNode.parentElement;
+  if (!root || !sheet.contains(root)) return null;
+  const refs = (S.doc && S.doc.blocks) || [];
+  for (const ref of refs) {
+    const chars = readingSegments(ref, page, sheet);
+    if (!chars.length) continue;
+    let s = -1, e = -1;
+    for (let i = 0; i < chars.length; i++) {
+      if (!range.intersectsNode(chars[i])) continue;
+      if (s < 0) s = i;
+      e = i;
+    }
+    if (s < 0) continue;
+    const text = chars.map(el => el.textContent).join('');
+    const quote = text.slice(s, e + 1);
+    if (!quote.trim()) continue;
+    /* 偏移按"整段"记，不是按"这一页看得见的那截"：
+       跨页段落在下一页接着排，若只存页内偏移，换页后这条批注就指到别处。
+       ref.t 是整段原文；页内那截在段里的位置由它反查。对不上就退回页内偏移，
+       批注照样能按原文找回来。 */
+    const head = text.slice(0, Math.min(12, text.length));
+    const base = typeof ref.t === 'string' ? ref.t.indexOf(head) : -1;
+    return { p: ref.p, start: base >= 0 ? base + s : s, len: quote.length, quote, page: ref.page };
+  }
+  return null;
 }
 
 /** 切换章节时展示原来的纸页，章节标题仍用排版映射定位。 */

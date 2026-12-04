@@ -3,8 +3,11 @@ import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef
 import { useRoute, useRouter } from 'vue-router'
 import StageHost from '@/components/StageHost.vue'
 import SpatialReading, { type ReadingSheet } from '@/components/SpatialReading.vue'
+import AnnoBar from '@/components/AnnoBar.vue'
 import Panel from '@/panel/Panel.vue'
 import { useDocStore, type Scene } from '@/stores/doc'
+import { useAnnoStore } from '@/stores/anno'
+import type { SelectionAnchor } from '@/lib/annotations'
 import { shortcutBlocked } from '@/lib/keys'
 import type { StageDoc } from '@/stage/model/typeset'
 
@@ -35,7 +38,11 @@ interface Engine {
   locateScene(n: number): void
   locateParagraph(p: number): void
   getReadingSheet(): ReadingSheet | null
-  markReadingText(notes: { p: number; terms: string[] }[]): void
+  markReadingText(notes: { p: number; terms: string[]; annos?: { start: number; len: number; quote: string }[] }[]): void
+  /** 当前选区换算成「第几段第几个字」；手动批注工具条用 */
+  readingSelection(): SelectionAnchor | null
+  /** 批注落定后若焦点在别的段，放开它（跳页会让人选的字离开视野） */
+  clearParagraphFocus(): void
   startTargetPick(n: number): void
   resetStage(): void
   holdStage(): void
@@ -46,6 +53,7 @@ interface Engine {
 const route = useRoute()
 const router = useRouter()
 const docStore = useDocStore()
+const annoStore = useAnnoStore()
 /** 编排台默认打开：打开就要能编，不用先找入口 */
 const panelOpen = ref(window.innerWidth >= 1100)
 const readingSheet = shallowRef<ReadingSheet | null>(null)
@@ -103,8 +111,23 @@ function locateParagraph(p: number): void {
   engine?.locateParagraph(p)
 }
 
-function markReadingText(notes: { p: number; terms: string[] }[]): void {
+function markReadingText(notes: { p: number; terms: string[]; annos?: { start: number; len: number; quote: string }[] }[]): void {
   engine?.markReadingText(notes)
+}
+
+/* ---------------- 手动批注 ----------------
+   选区换算留在舞台引擎里（那里有段落→字形的映射），工具条只负责界面。
+   加完批注不改翻页、不改聚焦：段落可能跨页，焦点会跳到段落起始页，
+   人明明在第 2 页选的字，画面却跳回第 1 页——批注卡和标记都落在别处。
+   若此刻正聚焦在别的段（右栏只展开那一段，新批注会被挡住），就把聚焦放开，
+   回到"整页批注"：新加的那条立刻可见。 */
+function resolveSelection(): SelectionAnchor | null {
+  return engine?.readingSelection?.() ?? null
+}
+
+function onAnnoAdded(p: number): void {
+  const focused = engine?.stageState?.focusP ?? null
+  if (focused != null && focused !== p) engine?.clearParagraphFocus?.()
 }
 
 /** 引擎钉住 / 放开某一段时回传，右栏批注据此只展开当前段 */
@@ -169,6 +192,9 @@ const onKey = (e: KeyboardEvent): void => {
 
 onMounted(async () => {
   if (route.query.read === '1') pendingRead = true
+  /* 批注按文档指纹分组：先绑定当前正文，再挂载之后的任何批注都落在正确的那一份上 */
+  annoStore.load()
+  annoStore.bind(docStore.blocks)
   window.addEventListener('xiyue:panel', onPanelReq)
   window.addEventListener('xiyue:stage-play', onStagePlay)
   window.addEventListener('xiyue:stage-audition', onStageAudition)
@@ -195,6 +221,12 @@ watch(
   (d) => {
     if (d && engine) engine.setStageDoc(d)
   },
+)
+
+/** 换正文就换一份批注：旧文档的批注留在存储里，但不能渲染到新文档上 */
+watch(
+  () => docStore.blocks,
+  (bs) => annoStore.bind(bs),
 )
 
 watch(
@@ -252,6 +284,7 @@ onBeforeUnmount(() => {
   <Panel :open="panelOpen" @update:open="panelOpen = $event" />
   <SpatialReading v-if="docStore.hasDoc" :blocks="docStore.blocks" :layout="docStore.doc?.blocks"
     :paper="readingSheet" :focus="focusedP" :focus-range="focusedRange" @mark="markReadingText" @locate="locateParagraph" />
+  <AnnoBar :resolve="resolveSelection" @added="onAnnoAdded" />
 
   <!-- 示例正文可以默认就位，但没编排过就只摆纸不出戏。
        大空态只在真的没有正文时出现；只有正文、没有剧本时，一条窄状态条就够，

@@ -208,6 +208,39 @@ def main() -> int:
     check("编完不自动跳「剧本」页（刚展开的过程会被盖掉）",
           "if ($('#btnOrchestrate')) switchPane('script');" not in device_js, "")
 
+    # ---------- 十一、手动批注（T-012）----------
+    # 批注有两层：正则派生的"事实"（只读、随正文重算）与手动写的"判断"（可增删、必须落盘）。
+    # 守的是三件事：① 手动批注有自己的数据层，不混进只读那层；② 锚点按原文而非 DOM 节点，
+    # 刷新/换页还能找回来；③ 换文档不串。
+    anno_lib = read("lib/annotations.ts")
+    anno_store = read("stores/anno.ts")
+    anno_bar = read("components/AnnoBar.vue")
+    check("手动批注有独立数据层（不塞进正则那份 notes）",
+          "export interface Annotation" in anno_lib and "findQuote" in anno_lib
+          and "xiyue.anno.v1" in anno_store, "")
+    check("锚点先认偏移、再按原文找回（DOM 节点会随重排重建）",
+          "text.slice(s, s + q.length) === q" in anno_lib and "text.indexOf(q)" in anno_lib, "")
+    check("批注按文档指纹分组（换正文不串到新文档上）",
+          "docSignature" in anno_lib and "docs.value[sig.value]" in anno_store
+          and "MAX_DOCS" in anno_store, "")
+    check("同一处同类别再存是改写，不同类别可共存",
+          "a.p === input.p && a.start === input.start && a.kind === input.kind" in anno_store, "")
+    check("选区换算留在引擎里，工具条不静态 import 引擎（否则把 128KB 拖进首屏）",
+          "export function readingSelection" in stage_js
+          and "@/stage/engine" not in anno_bar and "props.resolve" in anno_bar, "")
+    check("工具条四类齐全，Esc 只收浮条不抢引擎的退聚焦",
+          all(k in anno_lib for k in ("deadline", "owner", "risk", "note"))
+          and "ANNO_KINDS" in anno_bar and "e.stopPropagation()" in anno_bar, "")
+    check("存完收掉选区并收起浮条（否则看起来像没保存）",
+          "removeAllRanges()" in anno_bar and "close()" in anno_bar.split("function save()")[1][:400], "")
+    check("手动批注并进批注卡，且带删除键",
+          "annoStore.list" in reading and "annoId" in reading and "dropAnno" in reading, "")
+    check("纸面标记带上段内偏移（同段重复句不会标错位置）",
+          "annos: annosByP.get(note.p)" in reading and "a.start + a.quote.length" in stage_js, "")
+    check("纸边卡片可点删除（容器 pointer-events:none 时按钮要单独放开）",
+          ".anno-x" in read("components/spatial-reading.css")
+          and "pointer-events: auto" in read("components/spatial-reading.css"), "")
+
     print(f"\n{'=' * 50}\n{'全部通过' if not FAIL else '失败: ' + ', '.join(FAIL)}")
     return 0 if not FAIL else 1
 

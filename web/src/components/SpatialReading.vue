@@ -10,9 +10,23 @@ export interface ReadingSheet {
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { blockText, type GongwenBlock } from '@/lib/gongwen'
+import { annoLabel, annoValue, isLive, type AnnoKind } from '@/lib/annotations'
+import { useAnnoStore } from '@/stores/anno'
 import type { StageBlockRef } from '@/stage/model/typeset'
 
-type Field = { kind: 'deadline' | 'owner'; label: string; value: string }
+/**
+ * 一张卡片上的一行。
+ * 正则派生的字段只有 label / value；手动批注多带 quote + start + annoId ——
+ * 前两个用来把批注标回原文那一处，最后一个用来删除。
+ */
+type Field = {
+  kind: AnnoKind
+  label: string
+  value: string
+  quote?: string
+  start?: number
+  annoId?: string
+}
 type Relation = { p: number; page: number; hits: string[]; snippet: string }
 
 const props = defineProps<{
@@ -26,8 +40,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   locate: [paragraph: number]
-  mark: [notes: { p: number; terms: string[] }[]]
+  mark: [notes: { p: number; terms: string[]; annos?: { start: number; len: number; quote: string }[] }[]]
 }>()
+
+const annoStore = useAnnoStore()
 
 /* ---------------- 时限 / 责任主体：只看原文已有的字，不推断 ---------------- */
 
@@ -47,10 +63,28 @@ function cutOrgLead(word: string): string {
 
 const notes = computed(() => {
   const entries = new Map<number, Field[]>()
+  /* 手动批注先放：它比正则条目更明确（人点着字标的），不该被后面的自动条目挤掉。
+     原文里已经找不到这句话的（换了文档、改了正文）不展示，但存储里保留 ——
+     批注是人的痕迹，不该因为我们换了排版就悄悄删掉。 */
+  for (const anno of annoStore.list) {
+    const block = props.blocks[anno.p]
+    if (!block) continue
+    if (!isLive(blockText(block), anno)) continue
+    const fields = entries.get(anno.p) ?? []
+    fields.push({
+      kind: anno.kind,
+      label: annoLabel(anno.kind),
+      value: annoValue(anno),
+      quote: anno.quote,
+      start: anno.start,
+      annoId: anno.id,
+    })
+    entries.set(anno.p, fields)
+  }
   props.blocks.forEach((block, p) => {
     if (block.k !== 'item' && block.k !== 'body') return
     const raw = blockText(block)
-    const fields: Field[] = []
+    const fields = entries.get(p) ?? []
     for (const match of raw.matchAll(/(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:前|至(?:\d{4}年)?\d{1,2}月\d{1,2}日)|每周[一二三四五六日天]\s*\d{1,2}:\d{2}前/g)) {
       if (!fields.some(field => field.value === match[0])) fields.push({ kind: 'deadline', label: '时限', value: match[0] })
     }
@@ -63,9 +97,17 @@ const notes = computed(() => {
   return entries
 })
 
+/** 手动批注按"原文那句话"判页，不按卡片文字判：卡片上写的是人话，正文里没有 */
+function fieldOnPoint(field: Field, text: string): boolean {
+  if (!field.annoId) return text.includes(field.value)
+  const quote = field.quote ?? ''
+  if (!quote) return false
+  return text.includes(quote) || text.includes(quote.slice(0, Math.min(8, quote.length)))
+}
+
 // 段落可能跨页，只展示当前页实际排出的字段。
 const pageNotes = computed(() => (props.paper?.points ?? []).flatMap(point => {
-  const fields = notes.value.get(point.p)?.filter(field => point.text.includes(field.value))
+  const fields = notes.value.get(point.p)?.filter(field => fieldOnPoint(field, point.text))
   return fields?.length ? [{ ...point, fields }] : []
 }).sort((a, b) => a.top - b.top))
 
@@ -89,8 +131,12 @@ const placedNotes = computed(() => {
   const result: { p: number; fields: Field[]; anchor: number; y: number; height: number }[] = []
   let bottom = 4
   for (const note of shownNotes.value) {
-    const fields = [note.fields.find(field => field.kind === 'deadline'), note.fields.find(field => field.kind === 'owner')]
-      .filter((field): field is Field => !!field)
+    /* 手动批注全展开（最多 3 条），再各补一条自动抓到的时限 / 主体。
+       上限是为了纸边卡片不盖住正文：一张卡最多 5 行、90px。 */
+    const mine = note.fields.filter(field => field.annoId).slice(0, 3)
+    const deadline = note.fields.find(field => !field.annoId && field.kind === 'deadline')
+    const owner = note.fields.find(field => !field.annoId && field.kind === 'owner')
+    const fields = [...mine, deadline, owner].filter((field): field is Field => !!field)
     const height = 12 + fields.length * 18
     const anchor = note.top + 7
     const y = Math.max(bottom, anchor - height / 2)
@@ -209,8 +255,43 @@ const relations = computed<Relation[]>(() => {
     .slice(0, 6)
 })
 
+function dropAnno(id: string, e: Event): void {
+  // 卡片本身可能带跳转/悬停行为，删除只做删除
+  e.preventDefault()
+  e.stopPropagation()
+  annoStore.remove(id)
+}
+
+/**
+ * 纸面高亮。
+ *
+ * terms 仍按「当前展开的那几张卡」给（保住聚焦时只亮当前段的行为）；
+ * 手动批注则按整页给 —— 它落在纸上的是"我把这句标出来了"，
+ * 不该因为此刻聚焦在别的段就消失。偏移一并带上，同段重复句才不会标错位置。
+ */
 watch(shownNotes, (entries) => {
-  emit('mark', entries.map(note => ({ p: note.p, terms: note.fields.map(field => field.value) })))
+  const onPage = new Set((props.paper?.points ?? []).map(point => point.p))
+  const annosByP = new Map<number, { start: number; len: number; quote: string }[]>()
+  notes.value.forEach((fields, p) => {
+    if (!onPage.has(p)) return
+    const annos = fields
+      .filter(field => !!field.annoId && !!field.quote)
+      .map(field => ({ start: field.start ?? -1, len: field.quote!.length, quote: field.quote! }))
+    if (annos.length) annosByP.set(p, annos)
+  })
+  const seen = new Set<number>()
+  const out = entries.map(note => {
+    seen.add(note.p)
+    return {
+      p: note.p,
+      terms: note.fields.filter(field => !field.annoId).map(field => field.value),
+      annos: annosByP.get(note.p) ?? [],
+    }
+  })
+  annosByP.forEach((annos, p) => {
+    if (!seen.has(p)) out.push({ p, terms: [], annos })
+  })
+  emit('mark', out)
 }, { immediate: true, flush: 'post' })
 </script>
 
@@ -238,8 +319,12 @@ watch(shownNotes, (entries) => {
         :style="{ top: note.top + 7 + 'px' }" :title="note.fields.map(f => f.label + ' ' + f.value).join(' · ')"></i>
       <dl v-for="(note, i) in placedNotes" :key="paper.page + '-' + note.p" class="annotation-card"
         :style="{ top: note.y + 'px', height: note.height + 'px', '--delay': Math.min(i, 5) * 45 + 'ms' }">
-        <div v-for="field in note.fields" :key="field.kind" :data-kind="field.kind">
-          <dt>{{ field.label }}</dt><dd :title="field.value">{{ field.value }}</dd>
+        <div v-for="field in note.fields" :key="field.annoId || field.kind" :data-kind="field.kind"
+          :class="{ 'anno-row': !!field.annoId }">
+          <dt>{{ field.label }}</dt><dd :title="field.quote || field.value">{{ field.value }}</dd>
+          <!-- 纸边卡片本身 pointer-events:none（否则会挡住正文悬停），删除键单独放开点击 -->
+          <button v-if="field.annoId" type="button" class="anno-x" aria-label="删除这条批注"
+            title="删除这条批注" @click="dropAnno(field.annoId, $event)">✕</button>
         </div>
       </dl>
     </div>
@@ -252,8 +337,11 @@ watch(shownNotes, (entries) => {
 
       <template v-if="!focusing">
         <dl v-for="note in pageNotes" :key="paper.page + '-' + note.p" class="reader-annotation">
-          <div v-for="field in note.fields" :key="field.label + field.value" :data-kind="field.kind">
+          <div v-for="field in note.fields" :key="field.annoId || field.label + field.value" :data-kind="field.kind"
+            :class="{ 'anno-row': !!field.annoId }">
             <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+            <button v-if="field.annoId" type="button" class="anno-x" aria-label="删除这条批注"
+              title="删除这条批注" @click="dropAnno(field.annoId, $event)">✕</button>
           </div>
         </dl>
         <p v-if="!pageNotes.length">本页暂无责任与时限批注。</p>
@@ -261,8 +349,11 @@ watch(shownNotes, (entries) => {
 
       <template v-else>
         <dl v-for="note in focusedNotes" :key="'f-' + note.p" class="reader-annotation focused">
-          <div v-for="field in note.fields" :key="field.label + field.value" :data-kind="field.kind">
+          <div v-for="field in note.fields" :key="field.annoId || field.label + field.value" :data-kind="field.kind"
+            :class="{ 'anno-row': !!field.annoId }">
             <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+            <button v-if="field.annoId" type="button" class="anno-x" aria-label="删除这条批注"
+              title="删除这条批注" @click="dropAnno(field.annoId, $event)">✕</button>
           </div>
         </dl>
         <p v-if="!focusedNotes.length">{{ focusOnPage ? '本节无时限与责任字段。' : '当前段不在本页。' }}</p>
@@ -276,6 +367,8 @@ watch(shownNotes, (entries) => {
           </button>
         </div>
       </template>
+
+      <p class="anno-hint">在纸上拖选一句 → 选「时限 / 主体 / 风险 / 备注」，就能加自己的批注。</p>
     </div>
 
     <section v-if="relations.length" class="reader-relations" aria-label="关联原文">

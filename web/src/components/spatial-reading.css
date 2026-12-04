@@ -53,7 +53,27 @@
 }
 .annotation-card dt, .reader-annotation dt { color: var(--gold2); }
 [data-kind=owner] dt { color: var(--teal); }
+[data-kind=risk] dt { color: var(--red); }
+[data-kind=note] dt { color: var(--ink); }
 .annotation-card dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 手动批注行：行尾一个删除键。行本身是两列网格，删除键用绝对定位，
+   不占一格 —— 多一列会把 dd 挤成半行，多一行会把卡片撑出计算好的高度。
+   纸边卡片整块 pointer-events:none（不能挡住正文悬停），所以按钮单独放开点击。 */
+.annotation-card div, .reader-annotation div { position: relative; }
+.anno-row dd { padding-right: 14px; }
+.anno-x {
+  position: absolute; right: -1px; top: 1px;
+  width: 13px; height: 13px; padding: 0;
+  border: 0; border-radius: 3px; background: transparent;
+  color: var(--dim); font: 10px/13px var(--ui); text-align: center;
+  cursor: pointer; pointer-events: auto;
+  opacity: 0; transition: opacity .15s ease, color .15s ease, background-color .15s ease;
+}
+/* 纸边卡片没有 hover（pointer-events 关着），删除键常显但压暗 */
+.annotation-card .anno-x { opacity: .5; }
+.reader-annotation:hover .anno-x { opacity: .75; }
+.anno-x:hover { opacity: 1 !important; color: var(--red); background: rgba(192, 57, 43, .14); }
 .reader-annotations h2 { padding-left: 0; display: flex; justify-content: space-between; align-items: baseline; }
 .reader-annotations h2 span { color: var(--dim); font-weight: 400; }
 .reader-annotations p { font: 12px var(--ui); color: var(--dim); }
@@ -67,6 +87,12 @@
   box-shadow: inset 2px 0 0 var(--gold, #E5B45C);
 }
 .reader-annotation dd { margin: 0; overflow-wrap: anywhere; }
+
+/* 入口说明：批注是"选字"触发的，不写一句没人知道怎么加 */
+.anno-hint {
+  margin: 16px 0 0; padding-top: 11px; border-top: 1px dashed var(--line2);
+  font: 11px/1.7 var(--ui) !important; color: var(--dim);
+}
 
 /* 聚焦时本页其余批注：一行一条，可点着跳过去 */
 .reader-others { margin-top: 14px; }
