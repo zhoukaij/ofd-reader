@@ -116,9 +116,21 @@ const currentChapter = computed(() => {
     ?? [...chapters.value].reverse().find(chapter => chapter.page < page)?.p
 })
 
-function goTo(p: number): void {
-  selectedChapter.value = p
+/**
+ * 跳段并交还焦点。
+ * 目录 / 批注 / 关联条目都是 <button>，点完浏览器会把焦点留在按钮上；
+ * 而全项目有一条"焦点在控件上时键归控件"的规则（lib/keys），于是点完目录再按
+ * Esc 会被当成"控件里的取消"，退不出聚焦。点完就把焦点还给页面。
+ */
+function jumpTo(p: number, e?: Event): void {
   emit('locate', p)
+  const el = (e as MouseEvent | undefined)?.currentTarget as HTMLElement | undefined
+  el?.blur()
+}
+
+function goTo(p: number, e?: Event): void {
+  selectedChapter.value = p
+  jumpTo(p, e)
 }
 
 /* ---------------- 关联原文：同一份文件里还提到同一机构 / 同一文号的段落 ----------------
@@ -193,7 +205,7 @@ watch(shownNotes, (entries) => {
       <ol>
         <li v-for="chapter in chapters" :key="chapter.p">
           <button type="button" :aria-current="chapter.p === currentChapter ? 'location' : undefined"
-            @click="goTo(chapter.p)">{{ chapter.label }}</button>
+            @click="goTo(chapter.p, $event)">{{ chapter.label }}</button>
         </li>
       </ol>
     </nav>
@@ -242,7 +254,7 @@ watch(shownNotes, (entries) => {
         <div v-if="otherNotes.length" class="reader-others">
           <h3>本页其他 <span>{{ otherNotes.length }}</span></h3>
           <button v-for="note in otherNotes" :key="'o-' + note.p" type="button" class="reader-other"
-            @click="emit('locate', note.p)">
+            @click="jumpTo(note.p, $event)">
             <span class="ro-p">第 {{ note.p + 1 }} 段</span>
             <span class="ro-t">{{ note.fields.map(f => f.value).join(' · ') }}</span>
           </button>
@@ -253,7 +265,7 @@ watch(shownNotes, (entries) => {
     <section v-if="relations.length" class="reader-relations" aria-label="关联原文">
       <h2>关联原文 <span>{{ relations.length }} 处</span></h2>
       <button v-for="rel in relations" :key="'rel-' + rel.p" type="button" class="reader-relation"
-        @click="emit('locate', rel.p)">
+        @click="jumpTo(rel.p, $event)">
         <span class="rr-top"><b>{{ rel.hits.join(' · ') }}</b><i>第 {{ rel.p + 1 }} 段</i></span>
         <span class="rr-text">{{ rel.snippet }}</span>
       </button>

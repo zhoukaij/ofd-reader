@@ -247,8 +247,10 @@ const S = {
   total:0, T:0, playing:false, speed:1, last:0,
   actPage:0, beatKey:'', mouse:{x:0,y:0}, mx:0, my:0,
   /* 当前聚焦的段落（文档段落号）与它落在第几页。null = 没有钉住的段落。
-     阅读器与首页纸面共用这一份状态 —— 各自记一份必然会在切换时不一致。 */
-  focusP:null, focusPage:null
+     阅读器与首页纸面共用这一份状态 —— 各自记一份必然会在切换时不一致。
+     focusNavT 是"刚跳过去"的时间戳：平滑滚动过程中聚焦页会短暂不在视野里，
+     没有这段保护期，滚动动画演到一半就会被判成"人已经翻走了"而清掉聚焦。 */
+  focusP:null, focusPage:null, focusNavT:0
 };
 
 /* =========================================================================
@@ -2581,7 +2583,7 @@ export function focusParagraph(p, opts={}){
   if(!ref || !S.pages?.length) return false;
   clearParagraphFocus({silent:true});
   const refs=focusGroupOf(ref);
-  S.focusP=p; S.focusPage=ref.page;
+  S.focusP=p; S.focusPage=ref.page; S.focusNavT=performance.now();
 
   let cur=[];
   if(S.readerOpen){
@@ -2590,10 +2592,15 @@ export function focusParagraph(p, opts={}){
     cur=markParagraphFocus(sheet, refs);
     if(rp && cur.length) lightFocused(rp.wrap, cur, true);
     if(opts.scroll!==false && cur.length){
-      cur[0].scrollIntoView({
-        block:'center',
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
-      });
+      /* 不要用 scrollIntoView：纸页带 scale 变换，block:'center' 在这种嵌套变换里
+         会把行送到视口下缘甚至切掉半个字。自己算：让这一节的上缘落在视口顶部
+         往下 130px 处，既看得到上文一行，也留得住下文的空。 */
+      const sc=$('#rscroll');
+      const sr=sc.getBoundingClientRect();
+      const cr=cur[0].getBoundingClientRect();
+      const smooth=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const target=sc.scrollTop + (cr.top - sr.top) - 130;
+      sc.scrollTo({ top:Math.max(0, target), behavior: smooth? 'smooth':'auto' });
     }
     if(S.rpages?.length){
       S.rCur=ref.page;
@@ -2718,9 +2725,19 @@ function rScrollTo(i, smooth){
 }
 function updateRPage(){
   if(!S.rpages) return;
-  const top=$('#rscroll').getBoundingClientRect().top + 90;
+  const sc=$('#rscroll');
+  const top=sc.getBoundingClientRect().top + 90;
   let cur=0;
   S.rpages.forEach((r,i)=>{ if(r.wrap.getBoundingClientRect().top <= top) cur=i; });
+  /* 聚焦时页码跟着聚焦段走。scrollIntoView 把一段送到视野中央，段落要是偏下，
+     下一页的上缘也会过线 —— 按"上缘过线"算就翻到了下一页，右栏随之变成下一页的
+     批注，还会说"当前段不在本页"。聚焦页还在视野里就以它为准；滚走了才放开。 */
+  if(S.focusPage!=null && S.rpages[S.focusPage]){
+    const fr=S.rpages[S.focusPage].wrap.getBoundingClientRect();
+    const settled=performance.now() - (S.focusNavT||0) > 700;
+    if(fr.bottom > sc.getBoundingClientRect().top + 40) cur=S.focusPage;
+    else if(settled) clearParagraphFocus();
+  }
   S.rCur=cur;
   $('#rpage').textContent=`${cur+1} / ${S.rpages.length}`;
   publishReadingSheet();
@@ -3619,15 +3636,16 @@ export function locateParagraph(p){
     $('#rstack').querySelectorAll('.scene-located').forEach(el => el.classList.remove('scene-located'));
     const chars = readingSegments(ref, S.pages[ref.page], target);
     chars.forEach(el => el.classList.add('scene-located'));
-    if (chars.length) {
-      chars[0].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-    } else rScrollTo(ref.page, true);
     S.rCur = ref.page;
     $('#rpage').textContent = (ref.page + 1) + ' / ' + S.rpages.length;
     publishReadingSheet();
     /* 定位到一段 = 也就把这一段钉住：目录跳章节、批注跳原句都走这里，
-       不另设"定位但不聚焦"的入口 —— 那会让同一次点击有两种说法。 */
-    focusParagraph(p, { scroll: false });
+       不另设"定位但不聚焦"的入口 —— 那会让同一次点击有两种说法。
+       滚动交给 focusParagraph：它按"节"取位置，不会把行送到视口边缘外。 */
+    if (!focusParagraph(p)) {
+      if (chars.length) chars[0].scrollIntoView({ block: 'center' });
+      else rScrollTo(ref.page, true);
+    }
     return;
   }
   const previous = S.actPage;

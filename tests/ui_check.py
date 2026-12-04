@@ -185,7 +185,7 @@ def main() -> int:
           "reader-relation" in reading and "paraEntities" in reading
           and "fetch(" not in reading, "")
     check("关联条目可点，跳到那一段",
-          "emit('locate', rel.p)" in reading, "")
+          "jumpTo(rel.p" in reading, "")
     check("StageView 把引擎的聚焦状态透给右栏（含整节范围）",
           "xiyue:reading-focus" in stage_view and ':focus-range="focusedRange"' in stage_view, "")
 
