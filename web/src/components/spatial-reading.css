@@ -63,7 +63,9 @@
 }
 .reader-annotation dd { margin: 0; overflow-wrap: anywhere; }
 @keyframes card-in {
-  from { opacity: 0; transform: perspective(500px) rotateY(-24deg) translateX(-10px); }
+  0% { opacity: 0; transform: perspective(500px) translate3d(-13px,4px,-30px) rotateY(-36deg); }
+  72% { opacity: 1; transform: perspective(500px) translate3d(2px,-1px,15px) rotateY(3deg); }
+  100% { opacity: 1; transform: none; }
 }
 @keyframes link-in { from { opacity: 0; stroke-dashoffset: 1; } }
 @media (max-width: 1150px) {

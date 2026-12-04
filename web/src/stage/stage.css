@@ -284,6 +284,13 @@ body{
    播放停在这里之外——选字只选字（见 engine 的 selectstart 与播放条）。 */
 #stage .seg{cursor:text}
 #stage .seg .ch{user-select:text;-webkit-user-select:text}
+.webgl-page-turn,.webgl-page-shadow{position:fixed;pointer-events:none}
+.webgl-page-turn{z-index:33;display:block}
+.webgl-page-shadow{
+  z-index:32;width:38px;opacity:0;
+  background:linear-gradient(90deg,transparent,rgba(55,38,19,.72),transparent);
+  filter:blur(5px);
+}
 .ch.num{}
 /* 关键数据：像被荧光笔扫过一样加深，不是换个颜色了事。
    P0-2 借鉴对方"字闪烁克制化"：原来 scale(1.22) 在密集公文里像字跳出来，

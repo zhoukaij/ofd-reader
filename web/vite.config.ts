@@ -38,7 +38,10 @@ export default defineConfig({
     // 舞台引擎是一整块大模块，单独分出来，避免首屏被它拖慢
     rollupOptions: {
       output: {
-        manualChunks: (id) => (id.includes('/src/stage/') ? 'stage-engine' : undefined),
+        manualChunks: (id) => {
+          if (id.includes('/node_modules/three/') || id.endsWith('/src/stage/page-turn.js')) return 'page-turn'
+          return id.includes('/src/stage/') ? 'stage-engine' : undefined
+        },
       },
     },
   },

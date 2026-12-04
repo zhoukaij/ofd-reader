@@ -1167,7 +1167,8 @@ function updateStagePager(){
 
 /* 在 3D 舞台上翻页：不进全屏阅读器、不改时间轴，
    只把当前页切到锁定的页序 —— 演出停住、相机摆正、该页全文可读。 */
-function stageGoto(pi){
+function stageGoto(pi, duringTurn = false){
+  if (!duringTurn) __finishPageTurn?.();
   if(!S.pages || S.pages.length<2) return;
   const p=clamp(pi, 0, S.pages.length-1);
   S.pagePin=p;
@@ -2628,6 +2629,7 @@ function rFlip(dir){
   setTimeout(()=>fl.classList.remove('on'), 720);
 }
 function openReader(){
+  __finishPageTurn?.();
   if(!S.rpages || !S.rpages.length) buildReader();
   if(S.readerOpen) return;
   S.readerOpen=true;
@@ -2703,6 +2705,7 @@ function seek(t){
   paint();
 }
 function setPlaying(v){
+  if (v) __finishPageTurn?.();
   if(v) S.pages?.forEach(p => p.chars.forEach(c => c.el.classList.remove('scene-located')));
   S.playing=v;
   /* 继续播放就交还时间轴：不再锁在某一页，也不再受单幕试演终点约束。
@@ -3090,6 +3093,7 @@ let __dustOn = false;
 let __standby = false;
 
 export function setStageDoc(doc){
+  __finishPageTurn?.();
   if(!doc || !doc.pages || !doc.pages.length) return;
   __extDoc = doc;
   if(!__started) return;                     /* 还没启动：boot 会用它 */
@@ -3128,6 +3132,7 @@ export function startStage(){
 }
 
 export function stopStage(){
+  __finishPageTurn?.();
   try{ setPlaying(false); }catch{}
   /* 编排层挂在 body 上，不在舞台 DOM 子树里：离开页面必须自己收，
      否则它会一路浮在工作台上。 */
@@ -3385,10 +3390,12 @@ function blockOfScene(sc){
 }
 
 let __readingSheet = null;
+let __finishPageTurn = null;
+let __pageTurnRequest = 0;
 
 function publishReadingSheet() {
   const sheet = S.readerOpen ? S.rpages?.[S.rCur ?? 0]?.pg.querySelector('.sheet')
-    : S.playing ? null : S.pages?.[S.actPage]?.sheet;
+    : S.playing || __finishPageTurn ? null : S.pages?.[S.actPage]?.sheet;
   // 以纸面节点判重。同页动画帧不通知 Vue，重排替换纸面时才重建挂点。
   if ((sheet ?? null) === __readingSheet) return;
   __readingSheet?.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
@@ -3437,7 +3444,9 @@ export function markReadingText(notes) {
 }
 
 /** 切换章节时展示原来的纸页，章节标题仍用排版映射定位。 */
-export function locateParagraph(p){
+export async function locateParagraph(p){
+  const request = ++__pageTurnRequest;
+  __finishPageTurn?.();
   const ref = S.doc?.blocks?.find(b => b.p === p);
   if (!ref || !S.pages?.length) return;
   if (S.readerOpen) {
@@ -3455,6 +3464,23 @@ export function locateParagraph(p){
     return;
   }
   const previous = S.actPage;
+  setPlaying(false);
+  const animate = previous !== ref.page && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const outgoing = S.pages[previous]?.sheet;
+  if (animate && outgoing) {
+    /* Three.js 只在目录跨页时加载，首屏阅读与正常演出不承担它的体积。 */
+    try {
+      const { turnPaper } = await import('./page-turn.js');
+      if (request !== __pageTurnRequest || S.actPage !== previous || !outgoing.isConnected || S.playing || S.readerOpen) return;
+      __finishPageTurn = turnPaper(outgoing, ref.page > previous ? 1 : -1, () => {
+        __finishPageTurn = null;
+        publishReadingSheet();
+      });
+    } catch {
+      // 模块加载失败仍完成目录定位，沿用下方的纸页过渡。
+      if (request !== __pageTurnRequest) return;
+    }
+  }
   S.pages.forEach(page => page.chars.forEach(c => c.el.classList.remove('scene-located')));
   setPlaying(false);
   S.audition = 0;
@@ -3462,9 +3488,9 @@ export function locateParagraph(p){
   S.auditionScene = null;
   S.calm = 1;
   S.pagePin = ref.page;
-  stageGoto(ref.page);
+  stageGoto(ref.page, true);
   readingSegments(ref, S.pages[ref.page]).forEach(el => el.classList.add('scene-located'));
-  if (previous !== ref.page && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (animate && !__finishPageTurn) {
     const direction = ref.page > previous ? 1 : -1;
     S.pages[ref.page].el.animate([
       { translate: direction * 56 + 'px 0', rotate: 'y ' + (direction * -10) + 'deg', opacity: .67 },
