@@ -155,13 +155,13 @@ const DECO_SETTLE = {charDur:420, at(p){ const e=easeOutCubic(p); return {o:Math
 const PERSONAS = {
   decision:{label:'决策', color:'#E5B45C', hl:['num','date'],         ink:'gold',
     voice:{block:'这段写的是{p}，{n}字，落在第{page}页。', scan:'本页关键数据 {count} 处，已逐一点亮。',
-      seal:'公章落定，文件生效。', turn:'翻页。', chap:'进入新的一章。', fin:'六页归档，演出结束。'}},
+      seal:'公章落定，文件生效。', turn:'翻页。', chap:'进入新的一章。', fin:'书页合拢。'}},
   exec:    {label:'执行', color:'#5FD0C0', hl:['item','addr','body'], ink:'gold',
     voice:{block:'{p}共 {n} 字，落在第 {page} 页；这里是要落实的条款。', scan:'扫到 {count} 个数字，都是执行要点。',
-      seal:'章已盖，可以开始办了。', turn:'下一页，接着看。', chap:'换到下一部分。', fin:'读完了，归档。'}},
+      seal:'章已盖，可以开始办了。', turn:'下一页，接着看。', chap:'换到下一部分。', fin:'读完了，书页合拢。'}},
   audit:   {label:'审计', color:'#B2271B', hl:['num','redhead','sign'], ink:'jade',
     voice:{block:'第 {page} 页，{p}；核对 {n} 字。', scan:'检出 {count} 处数值，逐一校验。',
-      seal:'用印完成，留痕可查。', turn:'翻页续核。', chap:'进入下一节。', fin:'核验完毕，封存。'}}
+      seal:'用印完成，留痕可查。', turn:'翻页续核。', chap:'进入下一节。', fin:'核验完毕。'}}
 };
 
 /* 钢笔 / 公章 图形 */
@@ -584,7 +584,6 @@ const MARK_KW=[
 
 function buildMarks(){
   S.marks=[];
-  S.band=null;                                 /* 重建时会重挂，旧节点随旧 DOM 一起丢掉 */
   const NS='http://www.w3.org/2000/svg';
   const last=S.pages.length-1;
 
@@ -667,15 +666,7 @@ function buildMarks(){
     S.marks.push({page:pi, block:pick, label});
   });
 
-  /* 归档封条：放在最上面那一页里，跟着纸一起受相机变换 */
-  const bp=S.pages[last];
-  if(bp && !S.band){
-    const band=document.createElement('div');
-    band.className='band';
-    band.innerHTML='<span>归档封存</span>';
-    bp.sheet.appendChild(band);
-    S.band=band;
-  }
+
 }
 
 /* 建立 char 记录（在量取之后） */
@@ -755,6 +746,9 @@ function buildTimeline(){
       b.cw.forEach((c,i)=>{
         c.t0 = t + i*stag;
         c.dur = Math.max(fx.charDur, 120);
+        c.fx = fx;
+        c.scene = null;
+        c.intensity = 1;
       });
       /* 红头/印章落定的震动 */
       if(b.k==='redhead') S.shks.push({t:t+dur*0.72, amp:3.4});
@@ -784,9 +778,9 @@ function buildTimeline(){
     t += 220;
   });
 
-  beats.push({type:'finale', t0:t, dur:3200, page:S.pages.length-1});
+  beats.push({type:'finale', t0:t, dur:1100, page:S.pages.length-1});
   S.beats=beats;
-  S.total=t+3200;
+  S.total=t+1100;
 
   applyScenes();
   buildCams();
@@ -807,17 +801,19 @@ function applyScenes(){
     if(!rg) return;
     const chars=b.cw.slice(rg.start, rg.start+rg.n);
     if(!chars.length) return;
-    const dur=clamp(+sc.dur||1200, 600, 2400);
+    const dur=clamp(+sc.dur||1200, 500, 3000);
     const t0=Math.max(0, b.t0 + Math.min(220, b.dur*0.2));
     const fx=SCENE_FX[sc.skill]||SCENE_FX.reveal;
     const stag=Math.min(26, (dur*0.42)/chars.length);
+    const intensity=clamp(+sc.intensity||1, .5, 2);
+    const glyphs=new Map();
     chars.forEach((c,i)=>{
-      c.fx=fx;
-      c.t0=t0+i*stag;
-      c.dur=Math.max(240, dur*0.52);
+      const cue={fx, t0:t0+i*stag, dur:Math.max(240, dur*.52), intensity};
+      glyphs.set(c, cue);
+      Object.assign(c, cue);
       c.scene=si;
     });
-    S.beats.push({type:'scene', t0, dur:dur+260, block:b, page:b.page, scene:sc, no:si+1});
+    S.beats.push({type:'scene', t0, dur:dur+260, block:b, page:b.page, scene:sc, no:si+1, glyphs});
     nApp++;
   });
   if(nApp) S.beats.sort((a,b)=>a.t0-b.t0);
@@ -1111,19 +1107,9 @@ function buildCams(){
     cams.push({t:tu.t0+tu.dur,        rot:b2,    z:0,    tilt:readTilt, y:0,  spot:1, ease:easeOutCubic});
   });
 
-  /* 收场：六页收拢时每页姿态已用 rotateY(i*STEP*(1-g)) 归到 0（g=1 即整摞正面朝镜头），
-     相机稳态同样保持 0 —— 再叠 -fin.page*STEP 会把归档画面整摞甩到侧后方。 */
   const fin=S.beats.find(b=>b.type==='finale');
-  const lastRot=0;
-  cams.push({t:fin.t0,               rot:lastRot,    z:0,    tilt:readTilt, y:0,  spot:1, ease:easeInOutCubic});
-  cams.push({t:fin.t0+fin.dur*0.10,  rot:lastRot,    z:-1500,tilt:14,       y:20, spot:0, ease:easeInOutCubic});
-  /* 收拢（g 在 +0.52s 起、约 +1.9s 完成）必须和"镜头绕到正面"同步完成，
-     否则中间会有整整一秒在侧面看这摞纸的纸边。退到 -1750 是为了让扇面整个进画。 */
-  cams.push({t:fin.t0+fin.dur*0.55,  rot:0,          z:-1750,tilt:14,       y:16, spot:0, ease:easeInOutCubic});
-  cams.push({t:fin.t0+fin.dur*0.80,  rot:0,          z:-1250,tilt:20,       y:26, spot:0, ease:easeInOutCubic});
-  /* 结尾垂直升镜：封条压完，镜头往上抬、往后退，那一摞纸缩成画面里的一小格。
-     "归档"这个动作必须由镜头完成 —— 纸自己不会飞到档案柜里。 */
-  cams.push({t:S.total,              rot:0,          z:-3000,tilt:58,       y:270,spot:0, ease:easeInOutCubic});
+  cams.push({t:fin.t0, rot:0, z:0, tilt:readTilt, y:0, spot:1});
+  cams.push({t:S.total, rot:0, z:-300, tilt:11, y:0, spot:0, ease:easeInOutCubic});
 
   cams.sort((a,b)=>a.t-b.t);
   S.cams=cams;
@@ -1152,6 +1138,7 @@ function pageAt(T){
   for(const b of S.beats){
     if(b.t0>T) break;
     if(b.type==='turn'){ pi = (T-b.t0)/b.dur<0.5 ? b.from : b.to; }
+    else if(b.type==='finale' && T>=S.total) pi=0;
     else if(b.page!=null) pi=b.page;
   }
   return pi;
@@ -1175,6 +1162,8 @@ function updateStagePager(){
 function stageGoto(pi){
   if(!S.pages || S.pages.length<2) return;
   const p=clamp(pi, 0, S.pages.length-1);
+  const previous=S.actPage;
+  if(previous!==p && S.focusP!=null) clearParagraphFocus();
   S.pagePin=p;
   setPlaying(false);
   S.calm=1;                 /* 立即进入"停下即读"，不等 0.9s 缓动 */
@@ -1189,6 +1178,19 @@ function stageGoto(pi){
   if(AU.ctx) auPaper();     /* 复用阅读器的纸张翻页音 */
   updateStagePager();
   paint();
+  animatePageArrival(S.pages[p].el, previous, p);
+}
+
+let pageArrival;
+function animatePageArrival(element, from, to){
+  if(!element || from==null || from<0 || from===to) return;
+  pageArrival?.cancel();
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const offset=to>from ? 28 : -28;
+  pageArrival=element.animate([
+    { translate: offset+'px 0' },
+    { translate: '0 0' },
+  ], { duration: 220, easing: 'cubic-bezier(.2,.75,.25,1)' });
 }
 
 /* 推镜头：钤印时推到落款上、数据检阅时轻推到纸心。
@@ -1211,9 +1213,9 @@ function applyChar(c, T){
   /* 单幕试演：全场静止可读，只有"这一幕绑定的字"才跑特效曲线。
      没有这一条，时间轴跳到本幕起点后，紧随其后的段落也会按各自 t0 起幕——
      用户改第一幕，却看到主送机关那句跟着动。一幕的效果只属于它 target 的那几个字。
-     判据用 c.scene（applyScenes 落幕时打的幕号），不是段落、不是页码。 */
-  const auditionOnly = S.audition && S.auditionScene != null;
-  if(auditionOnly && c.scene !== S.auditionScene){
+     每幕保留自己的字形参数，即使同一个字也属于剧本里的另一幕。 */
+  const cue = S.auditionGlyphs?.get(c);
+  if(S.auditionGlyphs && !cue){
     if(c._aud!==1){
       const col=(c.fx&&c.fx.col)||'#1D2027';
       c.el.style.opacity='1'; c.el.style.transform=''; c.el.style.clipPath='';
@@ -1235,16 +1237,17 @@ function applyChar(c, T){
     return;
   }
   if(c._rd===1){ c._rd=0; c.done=false; c.hidden=false; c._op=null; }
-  if(T < c.t0){
+  const { t0, dur, fx, intensity = 1 } = cue ?? c;
+  if(T < t0){
     /* 未演到的字：留一点"印上去的底字"，纸才不是空白板。
        翻页时新页的底字会临时提亮（见 paint），否则一张纯白纸贴到镜头前就是"卡了"。 */
     const g=S.pages[c.page].ghost||GHOST;
     if(!c.hidden || c._g!==g){ c.el.style.opacity=g; c.hidden=true; c._g=g; }
     return;
   }
-  if(T >= c.t0 + c.dur){
+  if(T >= t0 + dur){
     if(!c.done){
-      const col=(c.fx&&c.fx.col)||'#1D2027';
+      const col=fx?.col||'#1D2027';
       c.el.style.opacity='1'; c.el.style.transform=''; c.el.style.clipPath='';
       c.el.style.filter=''; c.el.style.color=col;
       c._op='1'; c._tr=''; c._cp=''; c._fl=''; c._col=col;
@@ -1253,22 +1256,22 @@ function applyChar(c, T){
     return;
   }
   c.done=false; c.hidden=false;
-  const p=(T-c.t0)/c.dur;
-  const st=c.fx.at(p, c.i, c.n);
+  const p=(T-t0)/dur;
+  const st=fx.at(p, c.i, c.n);
   const el=c.el;
   /* 只写"变了"的属性：一套写字动画每秒要写几千次，
      无脑全量赋值会把整页的样式重算拖垮（实测 60fps → 6fps）。 */
   const op = Math.max(OP_FLOOR, st.o!=null ? Math.min(1,st.o) : 1).toFixed(2);
   if(op!==c._op){ el.style.opacity=op; c._op=op; }
   let tr='';
-  if(st.tx||st.ty) tr+=`translate3d(${(st.tx||0).toFixed(1)}px,${(st.ty||0).toFixed(1)}px,0)`;
-  if(st.s!=null && Math.abs(st.s-1)>0.002) tr+=` scale(${st.s.toFixed(3)})`;
-  if(st.sy!=null && Math.abs(st.sy-1)>0.002) tr+=` scaleY(${st.sy.toFixed(3)})`;
-  if(st.sk) tr+=` skewX(${st.sk.toFixed(1)}deg)`;
+  if(st.tx||st.ty) tr+=`translate3d(${((st.tx||0)*intensity).toFixed(1)}px,${((st.ty||0)*intensity).toFixed(1)}px,0)`;
+  if(st.s!=null && Math.abs(st.s-1)>0.002) tr+=` scale(${Math.max(.05,lerp(1,st.s,intensity)).toFixed(3)})`;
+  if(st.sy!=null && Math.abs(st.sy-1)>0.002) tr+=` scaleY(${Math.max(.05,lerp(1,st.sy,intensity)).toFixed(3)})`;
+  if(st.sk) tr+=` skewX(${(st.sk*intensity).toFixed(1)}deg)`;
   if(tr!==c._tr){ el.style.transform=tr; c._tr=tr; }
   const cp = st.clip!=null ? `inset(0 ${(st.clip*100).toFixed(1)}% 0 0)` : '';
   if(cp!==c._cp){ el.style.clipPath=cp; c._cp=cp; }
-  const fl = st.blur>0.02 ? `blur(${st.blur.toFixed(1)}px)` : '';
+  const fl = st.blur>0.02 ? `blur(${(st.blur*intensity).toFixed(1)}px)` : '';
   if(fl!==c._fl){ el.style.filter=fl; c._fl=fl; }
   if(st.color && st.color!==c._col){ el.style.color=st.color; c._col=st.color; }
 }
@@ -1281,19 +1284,6 @@ function shakeAt(T){
     x+=Math.sin(d/19)*s.amp*k; y+=Math.cos(d/15)*s.amp*0.75*k;
   }
   return [x,y];
-}
-
-/* 归档卡的信息取自当前文档本身，不写死套话：
-   文号/发文机关/成文日期从已排好的 blocks 里读，页数取实际纸页数。 */
-function fillEndcard(){
-  const bs=S.blocks||[];
-  const txt=b=> b? String(b.t||((b.l||'')+(b.r||''))).trim() : '';
-  const one=k=>bs.find(b=>b.k===k);
-  const set=(id,v)=>{ const el=document.getElementById(id); if(el && el.textContent!==v) el.textContent=v||'—'; };
-  set('endDocno', txt(one('docno'))||'—');
-  set('endPages', (S.pages?S.pages.length:0)+' 页');
-  set('endSign',  txt(one('sign'))||'—');
-  set('endDate',  txt(one('date'))||'—');
 }
 
 function frame(now){
@@ -1326,6 +1316,9 @@ function frame(now){
 function paint(){
   const T=S.T;
   const act=pageAt(T);
+  if(S.playing && !S.readerOpen && !S.audition){
+    animatePageArrival(S.pages[act]?.el, S.actPage, act);
+  }
   S.actPage=act;
   publishReadingSheet();
   updateStagePager();
@@ -1392,18 +1385,20 @@ function paint(){
   /* 收场合拢：六页从圆周上收回成一摞。g=1 时全部 rotateY(0) 并按序前后叠起来。
      这是"演出 → 归档"的唯一一次形体变化，所以只在最后用一次。 */
   let g=0;
-  if(finB && T>=finB.t0) g=easeInOutCubic(clamp((T-finB.t0-520)/(finB.dur*0.44),0,1));
+  if(wide) g=easeInOutCubic(clamp((T-finB.t0)/finB.dur,0,1));
   /* 折角只属于"正在被翻走的那一页"，每帧找一次就够 */
   const turnB=S.beats.find(b=>b.type==='turn' && T>=b.t0 && T<b.t0+b.dur);
   /* 阅读位 = 纸叠位：当前页正对镜头，前后两页各错开一点压在下面。
      原来的规矩是"停读时只留一张"，屏幕上是干净了，可也就彻底不像一叠纸了；
      现在留相邻两页露一道边，厚度与纵深在静止时也成立。 */
   const stack = cl>0.55 && !wide;
+  S._read = cl>0.5 && !S.audition;
+  S._readPage = act;
   S.pages.forEach((p,i)=>{
     /* 穿越的那一段只让"被翻走"的那一页留在画面上：新页这时还是空白纸，
        贴到镜头前会变成一整块白墙 —— 观众读到的是"卡了"，不是"快"。 */
     const tq = turnB? (T-turnB.t0)/turnB.dur : -1;
-    const inSurge = tq>=0 && tq<0.72;
+    const inSurge = tq>=0 && act===turnB.from;
     /* 停下来读的时候留当前页 + 前后各一页 */
     const near = stack ? (Math.abs(i-act)<=1)
                : (inSurge ? (i===turnB.from)
@@ -1414,10 +1409,10 @@ function paint(){
     if(g>0.0008){
       /* 最后一页在最前（off=0），其余往后垫 6.5px 并错开一点 —— 侧看才真的像"一摞"，
          垫 1.9px 时在这个机位下完全看不出厚度，六页摊成一张。 */
-      const off=i-(S.pages.length-1);
+      const off=S.pages.length-1-i;
       p.el.style.transform =
         `translate3d(${(off*-2.2*g).toFixed(2)}px,${(off*-1.6*g).toFixed(2)}px,${(off*6.5*g).toFixed(2)}px) `+
-        `rotateY(${(i*STEP*(1-g)).toFixed(2)}deg) translateZ(${z}px)`;
+        `rotateY(${((i-act)*STEP*(1-g)).toFixed(2)}deg) translateZ(${z}px)`;
       p._z=null; p._pose=null;
     } else {
       /* 圆周位（演出中）→ 纸叠位（停下来读）之间按 cl 连续插值，
@@ -1437,7 +1432,7 @@ function paint(){
     if(!near) return;
     /* 收场时六页都是"主角"，不该按阅读态的规矩把非当前页压到 0.6；
        纸叠里的邻页只压到 0.3 —— 压到 0.6 就成了一块黑板，看不出是纸。 */
-    const dimBase = (i===act)? 0 : (wide? 0.26 : (stack? 0.26 : 0.30));
+    const dimBase = (i===(wide && g>.8 ? 0 : act))? 0 : (wide? 0.26 : (stack? 0.26 : 0.30));
     p.dim.style.opacity = dimBase.toFixed(3);
     /* 纸边厚度层也跟着压暗（见 .pg::before），只在变化时才写 */
     if(p._dm===undefined || Math.abs(p._dm-dimBase)>0.004){
@@ -1451,12 +1446,6 @@ function paint(){
       p.glare.style.opacity = gl.toFixed(3);
       if(gl>0.02 && (S.last%2<17)) p.glare.style.backgroundPosition = `${(120 - ((T/6)%220)).toFixed(0)}% 0`;
     }
-    /* 穿越的运动模糊：只在穿过去的那 0.4 秒给这两张纸，别的时候一帧都不给 */
-    if(turnB){
-      const tq2=(T-turnB.t0)/turnB.dur;
-      const fly = (turnB.from===i||turnB.to===i) && tq2>0.34 && tq2<0.86 && cl<0.3;
-      if(p._fly!==fly){ p._fly=fly; p.el.classList.toggle('fly', fly); }
-    } else if(p._fly){ p._fly=false; p.el.classList.remove('fly'); }
     /* 折角：翻页时右下角掀起一角 —— 纸的厚度只在这 300ms 里露一次 */
     if(p.corner){
       let cq=0;
@@ -1494,21 +1483,6 @@ function paint(){
     if(i===act) p.head=head;
   });
 
-  /* 封条：合拢之后压下来，带一点过冲，才像"压"不是"淡入" */
-  if(S.band){
-    const bt = finB? clamp((T-finB.t0-finB.dur*0.58)/470,0,1) : 0;
-    if(bt>0){
-      const e=easeOutBack(bt);
-      S.band._on=true;
-      S.band.style.opacity=clamp(bt*3.4,0,1).toFixed(2);
-      S.band.style.transform=`translateY(${(-300*(1-e)).toFixed(1)}px) rotate(${(-9+5.2*e).toFixed(2)}deg)`;
-    } else if(S.band._on!==false){
-      S.band._on=false;
-      S.band.style.opacity='0';
-      S.band.style.transform='translateY(-300px) rotate(-9deg)';
-    }
-  }
-
   /* 阅读态：主页面整页落定。不加这一条，暂停在"写了一半"的时刻，后半张纸只剩
      一层底字，用户想读就读不了 —— 预览可以逐字写，读的时候必须是一张完整的纸。
 
@@ -1516,7 +1490,6 @@ function paint(){
      要看这条字效本身。若这里照 cl>0.5 把字全落定，applyChar 会直接 return，
      字效曲线一帧都不跑 —— 表现就是"切换了效果，左侧却没反应"。
      所以试演期间用 S.audition 顶住 _read：纸仍钉在阅读位，字照常按时间轴演。 */
-  S._read = cl>0.5 && !S.audition; S._readPage = act;
 
   /* 装饰 & 特殊桥段 */
   paintBlocks(T, act);
@@ -2113,7 +2086,7 @@ function paintChrome(T, act){
   const evt=S.beats.find(b=>b.type==='scene' && T>=b.t0 && T<b.t0+b.dur);
   const fin=S.beats.find(b=>b.type==='finale' && T>=b.t0);
 
-  if(fin){ key='fin'; kind='收场'; fx='合拢封存'; why='六页从圆周上收回成一摞，一道朱红封条压下来'; }
+  if(fin){ key='fin'; kind='收场'; fx='书页合拢'; why='纸页合回一本书'; }
   else if(sel){ key='seal'; kind='钤印'; fx='公章落纸'; why='公章从高处砸下，纸面震一下，红印留在落款上'; }
   else if(mkb){ key='mk'+mkb.t0; kind='朱批'; fx='红笔划线'; why='一页读完之后红笔落下来，在关键句下划一道，页边批两个字'; meta=`批注「${mkb.label||'重点'}」`; }
   else if(scn){ key='scan'; kind='数据检阅'; fx='扫描线过纸'; why='一道扫描线自上而下，把关键数字逐一点亮'; meta=`本页关键数据 ${scn.count} 处`; }
@@ -2183,18 +2156,7 @@ function paintChrome(T, act){
      黑幕就永远是 1 —— 整块 #05060A 盖住全屏，纸在下面画得再好也看不见。
      幕布是"演出开始时拉开"的，不该在没开演的时候挂在那儿。 */
   const introFade = (S.playing && T < 420) ? clamp(1 - T/420, 0, 1) : 0;
-  /* 只压到 0.62：压到 0.9 那摞纸就成一块灰板，认不出是纸了。留一点轮廓，才叫"封存" */
-  const endFade = fin? clamp((T-fin.t0-fin.dur*0.86)/(fin.dur*0.14),0,1)*0.62 : 0;
-  fade.style.opacity = Math.max(introFade, endFade).toFixed(3);
-  /* 归档：纸退到暗处、信息卡浮上来。
-     "封存"本来就是把文件收起来，纸不该继续占着画面跟结束卡抢位置；
-     同时解决结束卡文字压在白纸上（白字压白纸看不清）的问题。 */
-  const deckOp = 1 - clamp(endFade/0.62,0,1)*0.86;
-  if(Math.abs((S._deckOp||1)-deckOp)>0.008){ S._deckOp=deckOp; $('#deck').style.opacity=deckOp.toFixed(3); }
-  const endOn = !!fin && (T-fin.t0)>fin.dur*0.86;
-  const endEl = $('#endcard');
-  if(endOn && !endEl.classList.contains('on')) fillEndcard();   /* 只在起卡那一帧写一次 DOM */
-  endEl.classList.toggle('on', endOn);
+  fade.style.opacity = introFade.toFixed(3);
 
   /* 停下来读的时候：字幕、分镜高亮这些"演出说明"全部退场，只留一句操作提示。
      演出要解释，阅读不要解释。 */
@@ -2598,7 +2560,7 @@ export function focusParagraph(p, opts={}){
       const sc=$('#rscroll');
       const sr=sc.getBoundingClientRect();
       const cr=cur[0].getBoundingClientRect();
-      const smooth=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const smooth=!opts.instant && !matchMedia('(prefers-reduced-motion: reduce)').matches;
       const target=sc.scrollTop + (cr.top - sr.top) - 130;
       sc.scrollTo({ top:Math.max(0, target), behavior: smooth? 'smooth':'auto' });
     }
@@ -2749,56 +2711,13 @@ function rGoto(dir){
   /* 翻页就把聚焦放掉：钉住的是"这一页的这一段"，翻走之后它已经不在这张纸上了 */
   clearParagraphFocus();
   hideRSema();
-  /* 翻页动画：先把"半页纸"卷过去，再落地滚动。dir>0 向下翻（下一页），dir<0 向上翻回。
-     滚动用 auto 瞬间到位 —— 翻页动画本身已经给了过渡，滚动再 smooth 会和 updateRPage 竞态
-     导致页码被重算回旧值。 */
-  rFlip(dir);
-  auPaper();                       /* 阅读器翻页也走同一套纸张音，受 AU.on 静音开关控制 */
+  const previous=S.rCur ?? 0;
+  rScrollTo(i, false);
   S.rCur=i;
-  $('#rpage').textContent=`${i+1} / ${S.rpages.length}`;
-  setTimeout(()=>{ rScrollTo(i, false); }, 300);
-}
-/* 阅读器翻页动画：把当前页（有字）以右缘为轴 3D 翻过去，下一页在下面接住。 */
-function rFlip(dir){
-  const fl=$('#flip'); if(!fl) return;
-  const cur=S.rCur==null?0:S.rCur;
-  const r=S.rpages[cur]; if(!r) return;
-  /* 下一页/上一页（dir>0 翻到 next，dir<0 翻回 prev） */
-  const nxt=S.rpages[cur+(dir>0?1:-1)];
-
-  /* 把当前页的 sheet 克隆塞进 blade 正面（.face），下一页克隆塞进背面（.face.bk）。
-     只清演出层，保留文字 —— 翻过去的是"有字的纸"。 */
-  const face=fl.querySelector('.blade .face');
-  const faceBk=fl.querySelector('.blade .face.bk');
-  face.innerHTML=''; faceBk.innerHTML='';
-  const cloneA=r.pg.querySelector('.sheet').cloneNode(true);
-  cloneA.querySelectorAll('.rseg').forEach(x=>x.classList.remove('lit'));
-  face.appendChild(cloneA);
-  if(nxt){
-    const cloneB=nxt.pg.querySelector('.sheet').cloneNode(true);
-    cloneB.querySelectorAll('.rseg').forEach(x=>x.classList.remove('lit'));
-    faceBk.appendChild(cloneB);
-  }
-
-  /* 定位与尺寸：盖在当前页纸面。阅读器纸页是自上而下叠的，
-     所以下一页绕上缘翻起、上一页绕下缘翻回 —— 和滚动方向一致。 */
-  const w=r.wrap.offsetWidth, h=r.wrap.offsetHeight;
-  const wr=fl.getBoundingClientRect();
-  const pr=r.wrap.getBoundingClientRect();
-  fl.style.left=(pr.left-wr.left)+'px';
-  fl.style.top=(pr.top-wr.top)+'px';
-  fl.style.width=w+'px'; fl.style.height=h+'px';
-  const blade=fl.querySelector('.blade');
-  const origin = dir>0? '50% 0%' : '50% 100%';
-  blade.style.transformOrigin = origin;
-  blade.classList.toggle('backward', dir<0);
-  fl.querySelector('.shadow').style.transformOrigin = origin;
-  fl.querySelector('.shadow').classList.toggle('backward', dir<0);
-
-  fl.classList.remove('on');
-  void fl.offsetWidth;               /* 重启动画 */
-  fl.classList.add('on');
-  setTimeout(()=>fl.classList.remove('on'), 720);
+  document.querySelector('#rpage').textContent=(i+1)+' / '+S.rpages.length;
+  publishReadingSheet();
+  animatePageArrival(S.rpages[i].pg, previous, i);
+  auPaper();
 }
 function openReader(){
   if(!S.rpages || !S.rpages.length) buildReader();
@@ -2830,12 +2749,15 @@ function closeReader(){
    9. 播放控制
    ========================================================================= */
 function resetAll(){
+  S.auditionGlyphs=null;
   S.pages.forEach(p=>{
     p.chars.forEach(c=>{
       c.el.style.opacity=GHOST; c.el.style.transform=''; c.el.style.clipPath='';
       c.el.style.filter=''; c.el.style.color='';
       c.el.classList.remove('hl', 'scene-located');
       c.done=false; c.hidden=false; c.lit=false; c._ifxDone=false;
+      c._rd=0; c._aud=0;
+      c._op=c._tr=c._cp=c._fl=c._col=null;
     });
     if(p.seal){ p.seal.style.opacity='0'; }
     if(p.pen){ p.pen.style.opacity='0'; }
@@ -2861,13 +2783,11 @@ function resetAll(){
     if(b.rule){ b.rule.style.width='0'; b.rule.style.opacity='0'; }
     if(b.vbar){ b.vbar.style.height='0'; b.vbar.style.opacity='0'; }
   });
-  if(S.band){ S.band.style.opacity='0'; S.band.style.transform='translateY(-300px) rotate(-9deg)'; S.band._on=false; }
   if(RO.el){ RO.el.style.opacity='0'; RO.el.textContent=''; }
   RO.txt=''; RO.t=-1; RO.hit=null;
   paintGauge(false); paintKw(false);
   S.beatKey=''; S._hud=-1; S._tocCur=-2;
   S.pagePin=null;   /* seek/换文档都交还时间轴，只有 stageGoto 才重新锁页 */
-  $('#endcard').classList.remove('on');
 }
 function seek(t){
   S.T=clamp(t,0,S.total);
@@ -2877,6 +2797,8 @@ function seek(t){
   paint();
 }
 function setPlaying(v){
+  S.auditionGlyphs=null;
+  if(!v) S.audition=0;
   if(v) S.pages?.forEach(p => p.chars.forEach(c => c.el.classList.remove('scene-located')));
   /* 开演就放开聚焦：演出的明暗归时间轴，纸上留一层"只有这段亮"会打架 */
   if(v && S.focusP!=null) clearParagraphFocus();
@@ -3377,9 +3299,7 @@ export function locateScene(n){
      整段 forEach 静默跳过，剧本点一行只跳时间、纸上一个标记都不出现。 */
   S.pagePin = pin;
   paint();
-  S.pages[pin]?.chars.forEach(c => {
-    if (c.scene === n) c.el.classList.add('scene-located');
-  });
+  beat.glyphs.forEach((_, c) => c.el.classList.add('scene-located'));
 }
 
 /** 外壳要求「单幕试演」：只看这一条的效果。
@@ -3391,16 +3311,16 @@ export function auditionScene(n){
   const beat = (S.beats||[]).find(x=>x.type==='scene' && x.no === i+1);
   if(!beat) return;
   S.T = Math.max(0, beat.t0 - 40);        /* 从本幕起手前一点点开始，能看到完整落字 */
-  resetAll(); paint();
+  resetAll();
   /* 锁页 + 阅读位：只看这一条的字效，纸和相机都不许动。
      pagePin 让 pageAt() 不再跟时间轴翻页；S.audition 让 calm 不回演出态。
      注意 setPlaying(true) 会清 pagePin/audition/终点，所以三个状态全在它之后设。 */
   setPlaying(true);
   S.pagePin = clamp(beat.page ?? 0, 0, Math.max(0,(S.pages||[]).length-1));
   S.audition = 1;
-  /* 用剧本里的原始下标锁定本幕：只有 c.scene === i 的字跑特效，其余全场静止可读。
-     不能用 beat.no-1 —— 没有落点的幕被 applyScenes 跳过，no 会与实际下标错位。 */
+  /* 幕号用于装饰层，字形使用本幕独立的落点参数。 */
   S.auditionScene = i;
+  S.auditionGlyphs = beat.glyphs;
   S.calm = 1;
   S.auditionEnd = beat.t0 + beat.dur;
   paint();                                /* 用刚锁定的页码重画一次，不等下一帧 */
@@ -3539,7 +3459,7 @@ let __scenesSig = '';
 
 export function setStageScenes(list){
   const next = Array.isArray(list) ? list.slice() : [];
-  const sig = next.map(s => [s.p, s.skill, s.target, s.dur].join('|')).join(';');
+  const sig = JSON.stringify(next.map(s => [s.p, s.skill, s.target, s.dur, s.intensity, s.tag, s.why]));
   const same = sig === __scenesSig;
   __scenes = next;
   if (same && S.doc && S.beats && S.beats.length) return;
@@ -3582,7 +3502,7 @@ let __readingSheet = null;
 
 function publishReadingSheet() {
   const sheet = S.readerOpen ? S.rpages?.[S.rCur ?? 0]?.pg.querySelector('.sheet')
-    : S.playing ? null : S.pages?.[S.actPage]?.sheet;
+    : S.playing && !S.audition ? null : S.pages?.[S.actPage]?.sheet;
   // 以纸面节点判重。同页动画帧不通知 Vue，重排替换纸面时才重建挂点。
   if ((sheet ?? null) === __readingSheet) return;
   __readingSheet?.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
@@ -3687,6 +3607,7 @@ export function locateParagraph(p){
   const ref = S.doc?.blocks?.find(b => b.p === p);
   if (!ref || !S.pages?.length) return;
   if (S.readerOpen) {
+    const previous = S.rCur ?? 0;
     const target = S.rpages?.[ref.page]?.pg.querySelector('.sheet');
     if (!target) return;
     $('#rstack').querySelectorAll('.scene-located').forEach(el => el.classList.remove('scene-located'));
@@ -3698,15 +3619,13 @@ export function locateParagraph(p){
     /* 定位到一段 = 也就把这一段钉住：目录跳章节、批注跳原句都走这里，
        不另设"定位但不聚焦"的入口 —— 那会让同一次点击有两种说法。
        滚动交给 focusParagraph：它按"节"取位置，不会把行送到视口边缘外。 */
-    if (!focusParagraph(p)) {
-      if (chars.length) chars[0].scrollIntoView({ block: 'center' });
-      else rScrollTo(ref.page, true);
+    if (!focusParagraph(p, { instant: previous !== ref.page })) {
+      if (chars.length) chars[0].scrollIntoView({ block: 'center', behavior: 'instant' });
+      else rScrollTo(ref.page, false);
     }
+    animatePageArrival(S.rpages[ref.page].pg, previous, ref.page);
     return;
   }
-  const previous = S.actPage;
-  setPlaying(false);
-  const animate = previous !== ref.page && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   // 目录导航直接切到真实纸页，避免纹理重绘和 WebGL 上下文创建阻塞点击。
   S.pages.forEach(page => page.chars.forEach(c => c.el.classList.remove('scene-located')));
   setPlaying(false);
@@ -3717,14 +3636,6 @@ export function locateParagraph(p){
   S.pagePin = ref.page;
   stageGoto(ref.page);
   readingSegments(ref, S.pages[ref.page]).forEach(el => el.classList.add('scene-located'));
-  if (animate) {
-    const direction = ref.page > previous ? 1 : -1;
-    S.pages[ref.page].el.animate([
-      { translate: direction * 56 + 'px 0', rotate: 'y ' + (direction * -10) + 'deg', opacity: .67 },
-      { translate: '0 0', rotate: 'y 0deg', opacity: 1 }
-    ], { duration: 420, easing: 'cubic-bezier(.18,.76,.28,1)' });
-  }
-  paint();
   focusParagraph(p, { scroll: false });
 }
 

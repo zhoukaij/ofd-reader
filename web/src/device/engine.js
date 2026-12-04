@@ -1083,17 +1083,20 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
         say('第 ' + (i + 1) + ' 幕换成「' + (SKILL_MAP[s.skill] || {}).name + '」，已试演一遍。', { title: '改一幕' });
       };
       const inten = $('[data-f="intensity"]', inl);
-      if (inten) inten.oninput = e => {
-        s.intensity = parseFloat(e.target.value);
-        $('[data-v="intensity"]', inl).textContent = s.intensity.toFixed(2);
-        if ($('#btnOrchestrate')) { notifyScenes(); return; }
-        renderScenes(); notifyScenes(); auditionScene(i);
-      };
+      if (inten) {
+        inten.oninput = e => {
+          s.intensity = parseFloat(e.target.value);
+          $('[data-v="intensity"]', inl).textContent = s.intensity.toFixed(2);
+        };
+        inten.onchange = () => { notifyScenes(); auditionScene(i); };
+      }
       const dur = $('[data-f="dur"]', inl);
       if (dur) dur.oninput = e => {
         s.dur = +e.target.value;
         $('[data-v="dur"]', inl).textContent = (s.dur / 1000).toFixed(1) + 's';
-        recomputeTimeline(); renderMarks(); updateSums(); buildXml(); notifyScenes();
+      };
+      if (dur) dur.onchange = () => {
+        recomputeTimeline(); renderMarks(); updateSums(); buildXml(); notifyScenes(); auditionScene(i);
       };
     });
   }

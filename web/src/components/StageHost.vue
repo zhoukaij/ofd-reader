@@ -115,23 +115,6 @@ onBeforeUnmount(remove)
   </div>
 </aside>
 
-<div id="endcard">
-  <div class="veil"></div>
-  <div class="card">
-    <div class="eyebrow"><i class="seal-dot">档</i> ARCHIVE COMPLETE · 归档完成</div>
-    <div class="t1">文件已归档</div>
-    <div class="line"></div>
-    <div class="meta">
-      <div class="mi"><span>发文字号</span><b id="endDocno">—</b></div>
-      <div class="mi"><span>版式页数</span><b id="endPages">—</b></div>
-      <div class="mi"><span>发文机关</span><b id="endSign">—</b></div>
-      <div class="mi"><span>成文日期</span><b id="endDate">—</b></div>
-    </div>
-    <div class="t2">归 档 封 存</div>
-    <div class="endhint">按 R 重新阅读 · 按 F 进入全文阅读</div>
-  </div>
-</div>
-
 <footer>
   <button class="play" id="btnPlay" aria-label="播放" aria-pressed="false"><span class="ico">▶</span><span class="lbl">播放</span></button>
   <div id="rail"><div id="railFill"></div><div id="ticks"></div></div>
@@ -168,6 +151,5 @@ onBeforeUnmount(remove)
     <div id="rscroll"><div id="rstack"></div></div>
     <aside id="rnotes" aria-label="当前页批注"></aside>
   </div>
-  <div id="flip"><div class="blade"><div class="face"></div><div class="face bk"></div></div><div class="shadow"></div></div>
 </div>
 </template>
