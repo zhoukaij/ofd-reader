@@ -33,6 +33,12 @@ python run.py
 打开 <http://127.0.0.1:8099/>。右上出现「编排台」、右栏第一行是「已连接 · deepseek / deepseek-chat · 技能 22 个」即成功。
 后端直接托管 `web/dist`，不用另起前端。
 
+> **换机器演示才需要这一步**：`web/dist` 不入库（`.gitignore`），从 git 拉到新机器后先构建一次：
+> ```bash
+> cd web && npm run build
+> ```
+> 本机已构建（含 `locateScene` 定位修复），直接跑 `python run.py` 即可。
+
 ### 2. 预热一次真编排（最重要）
 
 在演示机上点右栏「**开始编排**」，等 25 秒左右，看到「**21 幕 · 36.1 秒**」。
