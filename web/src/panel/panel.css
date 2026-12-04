@@ -211,6 +211,11 @@ body.reading .panel-tab{display:none}
 }
 .score-select strong{display:block;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .score-select small{display:block;margin-top:3px;font-size:11px;color:var(--muted)}
+/* 标签 + 「第 N 段 · 手法 · 秒数」同一行：标签固定宽，右侧文字省略，不换行。
+   换行会让 21 行幕表整体变高，点行定位时又要重新找位置。 */
+.score-select small.meta{display:flex;align-items:center;gap:6px}
+.score-select small.meta .meta-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.score-select small.meta .tg{flex:0 0 auto}
 .score-select:focus-visible,.score-play:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 .score-play{flex:0 0 32px;padding:0}
 .scene-settings{margin-top:8px;color:var(--sub)}

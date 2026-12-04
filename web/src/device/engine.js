@@ -1003,13 +1003,19 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       const tg = /风险|红线|警示/.test(s.tag) ? ' t3' : (/数据|指标|时限/.test(s.tag) ? ' t2' : '');
       const on = i === state.cursor || i === state.openScene;
       const brief = (s.target || blockText(s.p) || '').slice(0, 34);
+      /* 标签要显示出来：幕的 tag（时限/关键数据/风险…）决定了这一幕为什么值得演，
+         只用来给序号着色等于没写。桌面装置页早就显示了，编排台这一支漏了。 */
+      const tagText = String(s.tag || '').trim();
+      const tagHTML = tagText
+        ? `<span class="tg${tg}" title="${esc(tagText)}">${esc(tagText)}</span>`
+        : '';
       if ($('#btnOrchestrate')) {
         return `<div class="sc-row score-row${on ? ' on' : ''}" data-i="${i}">
           <button type="button" class="score-select" data-act="locate" data-arg="${i}" aria-expanded="${i === state.openScene}">
             <span class="no">${pad(i + 1)}</span>
             <span class="mid">
               <strong>${esc(brief || '未指定原文')}</strong>
-              <small>第 ${s.p + 1} 段 · ${esc(nm)} · ${(s.dur / 1000).toFixed(1)} 秒</small>
+              <small class="meta">${tagHTML}<span class="meta-t">第 ${s.p + 1} 段 · ${esc(nm)} · ${(s.dur / 1000).toFixed(1)} 秒</span></small>
             </span>
           </button>
           <button type="button" class="ghost score-play" data-act="audition" data-arg="${i}" aria-label="试演第 ${i + 1} 幕">▶</button>
