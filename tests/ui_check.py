@@ -189,6 +189,25 @@ def main() -> int:
     check("StageView 把引擎的聚焦状态透给右栏（含整节范围）",
           "xiyue:reading-focus" in stage_view and ':focus-range="focusedRange"' in stage_view, "")
 
+    # ---------- 十、编排过程是真事件，不是占位动画（T-010）----------
+    # 曾经的教训：七个写死的「智能体」用 sleep 逐个点亮，后台其实只发一次请求 —— 假装分工。
+    # 这里守的是同一件事：过程行必须来自服务端事件流，一条事件对应一次真实动作。
+    check("编排台读的是事件流端点",
+          "/api/analyze/stream" in device_js and "res.body.getReader()" in device_js, "")
+    check("过程行按事件类型分标签渲染（阶段/请求/模型/工具/回执/催办/守护）",
+          "TRACE_LABEL" in device_js
+          and all(k in device_js for k in ("phase", "round", "reply", "tool", "budget", "nudge", "guard")), "")
+    check("过程区在编排中展开、完成后折叠可回看",
+          'class="trace"' in device_js and 'm.title === \'编排中\'' in device_js, "")
+    check("过程行样式有独立定义（不借步骤行凑）",
+          ".trace>summary" in device_css and ".tl.tool" in device_css and ".tb{" in device_css, "")
+    check("老后端没有流式接口时退回一次性请求（功能不降级）",
+          "streamUnsupported" in device_js and "callApi('/api/analyze'" in device_js, "")
+    check("事件到达做了合并重绘（否则滚动条被反复拽到底）",
+          "traceTimer" in device_js and "}, 120)" in device_js, "")
+    check("编完不自动跳「剧本」页（刚展开的过程会被盖掉）",
+          "if ($('#btnOrchestrate')) switchPane('script');" not in device_js, "")
+
     print(f"\n{'=' * 50}\n{'全部通过' if not FAIL else '失败: ' + ', '.join(FAIL)}")
     return 0 if not FAIL else 1
 

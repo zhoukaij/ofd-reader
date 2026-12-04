@@ -8,11 +8,14 @@
 """
 from __future__ import annotations
 
+import json
+import queue
+import threading
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import config, prompt_store
 from .pipeline import jobs, revisions, spec
@@ -156,6 +159,11 @@ def capability_schema() -> dict:
 
 @app.post("/api/analyze", summary="分析文档并生成表演剧本")
 def analyze(payload: AnalyzeIn) -> dict:
+    return _analyze_impl(payload)
+
+
+def _analyze_impl(payload: AnalyzeIn, on_event=None) -> dict:
+    """编排的唯一实现。同步接口与 SSE 流接口共用，保证两条路结果完全一致。"""
     try:
         caps = Capabilities.from_payload(payload.capabilities)
     except ValueError as exc:
@@ -171,17 +179,69 @@ def analyze(payload: AnalyzeIn) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    if on_event is not None:
+        try:
+            chars = sum(len(p.text) for p in doc.paragraphs)
+            on_event({
+                "t": "phase",
+                "msg": f"服务端重建文档：{len(doc.paragraphs)} 段 · {chars} 字 · 判定「{doc.doc_type}」",
+            })
+        except Exception:
+            pass
+
     engine = payload.engine
     if engine == "llm-tools":
         engine = "auto"  # 契约上允许客户端「优先模型」，但服务端仍保留回退权
 
     director = Director()
-    result = director.direct(doc, role=payload.role, engine=engine, capabilities=caps)
+    result = director.direct(doc, role=payload.role, engine=engine, capabilities=caps, on_event=on_event)
     xml = build_xml(
         result.scenes, doc, role=payload.role, engine=result.engine, doc_id=payload.docId,
         negotiation=result.meta.get("negotiation"),
     )
     return {"ok": True, "analysis": doc.to_public(), **result.to_public(), "xml": xml}
+
+
+@app.post("/api/analyze/stream", summary="分析文档并生成剧本（SSE：边跑边推过程事件）")
+def analyze_stream(payload: AnalyzeIn) -> StreamingResponse:
+    """节点级事件流。
+
+    每一次 emit 都对应服务端真实发生的一步（第几轮请求、模型调了什么工具、
+    回执给了什么账目、守护层裁了几处）。模型返回之前不编任何「思考中…」的假动作。
+    最后一个事件 `result` 携带与 /api/analyze 完全相同的响应体。
+    """
+    q: queue.Queue[Any] = queue.Queue()
+
+    def sink(ev: dict) -> None:
+        q.put(ev)
+
+    def worker() -> None:
+        try:
+            q.put({"t": "result", "data": _analyze_impl(payload, on_event=sink)})
+        except HTTPException as exc:
+            q.put({"t": "error", "msg": str(exc.detail), "status": exc.status_code})
+        except Exception as exc:  # 后台任何异常都要送到前端，不能让它静默等 90 秒
+            q.put({"t": "error", "msg": f"{type(exc).__name__}：{exc}", "status": 500})
+        finally:
+            q.put(None)
+
+    def gen():
+        threading.Thread(target=worker, daemon=True).start()
+        while True:
+            item = q.get()
+            if item is None:
+                break
+            yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",  # 反代不要缓冲，否则事件会攒到最后一起吐
+        },
+    )
 
 
 @app.post("/api/command", summary="自然语言微调：改一幕、去掉一幕、整体调强度")

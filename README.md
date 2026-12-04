@@ -209,6 +209,7 @@ AI-D 的 `agent-runtime/src/llm` 把「多厂商」压成「一份实现 + 一�
 | GET | `/api/skills` | 技能库与参数区间 |
 | GET | `/api/skills/capabilities` | 客户端可声明的渲染能力 + C 端推荐档位 |
 | POST | `/api/analyze` | 分析文档 + 生成剧本 + 场景 XML |
+| POST | `/api/analyze/stream` | 同上，但以 SSE 边跑边推事件（第几轮 / 工具 / 回执 / 守护）；最后一条 `result` 与 `/api/analyze` 响应完全一致 |
 | POST | `/api/command` | 自然语言微调（改一幕 / 删除 / 整体调强度） |
 | POST | `/api/scenes/xml` | 客户端改过剧本后重出 XML（共用同一份生成器） |
 | GET | `/api/pipeline` | 编排流程定义（各步提示词、输出形状、上下文来源） |

@@ -407,12 +407,28 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       `<button data-act="${a.act}"${a.arg != null ? ` data-arg="${a.arg}"` : ''}${a.pri ? ' class="pri"' : ''}>${esc(a.label)}</button>`
     ).join('') + '</div>';
   }
+  /* 编排过程：只列真实发生的事件（第几轮、调了什么工具、回执、守护）。
+     不写「正在思考…」这类占位——那会让 24 秒的等待看起来像在演。 */
+  const TRACE_LABEL = {
+    phase: '阶段', round: '请求', reply: '模型', tool: '工具',
+    budget: '回执', nudge: '催办', guard: '守护', fallback: '回退'
+  };
+  function traceHTML(tr, live) {
+    if (!tr || !tr.length) return '';
+    const rows = tr.map(e =>
+      `<div class="tl ${e.t}"><b>${TRACE_LABEL[e.t] || '事件'}</b><span>${esc(e.msg)}</span>`
+      + (e.ms ? `<em>${(e.ms / 1000).toFixed(1)}s</em>` : '') + '</div>').join('');
+    return `<details class="trace"${live ? ' open' : ''}>`
+      + `<summary><i></i>编排过程<span>${tr.length} 条真实事件</span></summary>`
+      + `<div class="tb">${rows}</div></details>`;
+  }
   function chatHTML(m) {
     if (m.kind === 'note') return `<div class="note">${esc(m.text)}</div>`;
     if (m.role === 'me') return `<div class="msg me"><p>${esc(m.text)}</p></div>`;
     return '<div class="msg ai">'
       + `<div class="ai-head"><b>阅读器</b>${m.title ? `<span>${esc(m.title)}</span>` : ''}${m.cost ? `<i class="t">${esc(m.cost)}</i>` : ''}</div>`
       + (m.text ? `<p class="ai-body">${m.html ? m.text : esc(m.text)}</p>` : '')
+      + traceHTML(m.trace, m.title === '编排中')
       + stepsHTML(m.steps)
       + (m.attach ? attachHTML(m.attach) : '')
       + (m.acts ? actsHTML(m.acts) : '')
@@ -580,14 +596,28 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     const msg = chatPush({
       role: 'ai', title: '编排中',
       text: '先把正文切成段，再把段落交给模型定表演。',
-      steps: pipeSteps(), t0: Date.now()
+      steps: pipeSteps(), t0: Date.now(), trace: []
     });
     state.runMsg = msg.id;
+
+    /* 事件流：来一条追加一行。120ms 合并一次重绘 —— 不合并的话
+       每来一条就重绘整个对话并跳到底部，滚动条会被拽得发抖。 */
+    let traceTimer = 0;
+    const pushTrace = ev => {
+      if (!ev || !ev.msg) return;
+      msg.trace.push({ t: ev.t || 'phase', msg: String(ev.msg), ms: +ev.ms || 0 });
+      if (traceTimer) return;
+      traceTimer = setTimeout(() => {
+        traceTimer = 0;
+        if (run !== state.runId) return;
+        chatPatch(msg.id, { trace: msg.trace });
+      }, 120);
+    };
 
     let backend = null;
     const tReq = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     try {
-      backend = await aiAnalyze();
+      backend = await aiAnalyze(pushTrace);
     } catch (e) {
       if (run !== state.runId) return;
       state.pipe.head = '编排失败';
@@ -595,7 +625,8 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       chatPatch(state.runMsg, {
         title: '编排失败',
         text: '后台没返回：' + e.message + '。没有生成剧本（不拿本地假数据糊）。',
-        steps: pipeSteps()
+        steps: pipeSteps(),
+        trace: msg.trace
       });
       state.runMsg = -1;
       toast('后台编排失败，未生成剧本');
@@ -634,7 +665,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       state.pipe.head = '编排失败';
       setPipe('llm', 'fail', '未返回场次');
       chatPatch(state.runMsg, {
-        title: '编排失败', text: '后台没有返回任何场次，未生成剧本。', steps: pipeSteps()
+        title: '编排失败', text: '后台没有返回任何场次，未生成剧本。', steps: pipeSteps(), trace: msg.trace
       });
       state.runMsg = -1;
       toast('后台未返回剧本');
@@ -678,6 +709,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
       cost: ((Date.now() - (msg.t0 || Date.now())) / 1000).toFixed(1) + 's',
       text: notes.join('；') + '。来源：' + srcName,
       steps: pipeSteps(),
+      trace: msg.trace,
       attach: {
         main: scenes.length + ' 幕',
         dur: dur + 's',
@@ -690,10 +722,10 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     state.runMsg = -1;
 
     /* 编完不自动开演：连 AI 刚出的剧本也一样，先让人看清幕表。
-       纸面带到第一幕，起幕由用户点播放决定。 */
+       也不自动跳去「剧本」页：刚展开的编排过程与总结就在对话页，跳走等于把它们盖掉。
+       要看幕表点卡片上的「看剧本」，或切页签。 */
     const chip = $('#pmarks .scm[data-sc="0"]');
     if (chip) chip.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    if ($('#btnOrchestrate')) switchPane('script');
     toast(`已生成 ${scenes.length} 幕，点播放开始`);
   }
 
@@ -1452,8 +1484,72 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     }
   }
 
-  async function aiAnalyze() {
-    const data = await callApi('/api/analyze', docPayload(), 90000);
+  /**
+   * 读 `/api/analyze/stream` 的事件流。
+   * 每个事件都是服务端当场发生的事（第几轮请求、调了什么工具、回执给了什么账目），
+   * 不是定时器编出来的「思考中…」——所以它显示得慢，就是模型真的慢。
+   */
+  async function aiAnalyzeStream(onEvent) {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), 120000);
+    try {
+      let res;
+      try {
+        res = await fetch(apiUrl('/api/analyze/stream'), {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(docPayload())
+        });
+      } catch (e) {
+        throw Object.assign(new Error(e.message), { streamUnsupported: true });
+      }
+      if (res.status === 404 || res.status === 405) {
+        throw Object.assign(new Error('该后端没有流式接口'), { streamUnsupported: true });
+      }
+      if (!res.ok || !res.body) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.detail || ('HTTP ' + res.status));
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      let final = null;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let cut;
+        while ((cut = buf.indexOf('\n\n')) >= 0) {
+          const chunk = buf.slice(0, cut);
+          buf = buf.slice(cut + 2);
+          for (const line of chunk.split('\n')) {
+            if (line.indexOf('data: ') !== 0) continue;
+            let ev;
+            try { ev = JSON.parse(line.slice(6)); } catch (e) { continue; }
+            if (ev.t === 'result') final = ev.data;
+            else if (ev.t === 'error') throw new Error(ev.msg || '编排失败');
+            else if (onEvent) onEvent(ev);
+          }
+        }
+      }
+      if (!final) throw new Error('编排流断开了，没拿到结果');
+      return final;
+    } finally {
+      clearTimeout(to);
+    }
+  }
+
+  async function aiAnalyze(onEvent) {
+    let data;
+    try {
+      data = await aiAnalyzeStream(onEvent);
+    } catch (e) {
+      /* 老后端没有流式接口时退回一次性请求：功能不降级，只是看不到过程 */
+      if (!e || !e.streamUnsupported) throw e;
+      if (onEvent) onEvent({ t: 'phase', msg: '后端不支持事件流，改为一次性请求（看不到中间过程）' });
+      data = await callApi('/api/analyze', docPayload(), 90000);
+    }
     if (data.xml) state.xml = data.xml;
     /* 编排成功后，把这份剧本挂到一个后端 job 上 —— 后续「继续修改」走
        /api/jobs/{id}/chat 让 AI 理解意图定向改，而不是本地正则猜。

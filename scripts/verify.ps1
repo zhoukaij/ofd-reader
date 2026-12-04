@@ -18,6 +18,7 @@ $steps = @(
     @{ Name = "后端 · 修订层 revision";     Dir = ".";   Cmd = "python tests\revision_check.py" },
     @{ Name = "后端 · 能力协商 caps";       Dir = ".";   Cmd = "python tests\capabilities_check.py" },
     @{ Name = "后端 · 假模型 mock";         Dir = ".";   Cmd = "python tests\mock_check.py" },
+    @{ Name = "后端 · 流式事件 stream";     Dir = ".";   Cmd = "python tests\stream_check.py" },
     @{ Name = "前端 · 界面一致性 ui_check";  Dir = ".";   Cmd = "python tests\ui_check.py" },
     @{ Name = "前端 · 类型检查 vue-tsc";    Dir = "web"; Cmd = "npm run typecheck" },
     @{ Name = "前端 · 单测 vitest";         Dir = "web"; Cmd = "npm test" }
