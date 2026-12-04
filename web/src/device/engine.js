@@ -2025,7 +2025,7 @@ const SAMPLE_DOC = DEFAULT_DOC_TEXT
     state.pane = name;
     if (name === 'chat') state.unread = false;
     $$('.panes button').forEach(b => b.classList.toggle('on', b.dataset.pane === name));
-    ['chat', 'script', 'more'].forEach(k => {
+    ['chat', 'script', 'art', 'more'].forEach(k => {
       const el = $('#pane-' + k);
       if (el) el.hidden = (k !== name);
     });

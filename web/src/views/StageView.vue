@@ -3,11 +3,14 @@ import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef
 import { useRoute, useRouter } from 'vue-router'
 import StageHost from '@/components/StageHost.vue'
 import SpatialReading, { type ReadingSheet } from '@/components/SpatialReading.vue'
+import ReadingTools from '@/components/ReadingTools.vue'
+import NoteTip from '@/components/NoteTip.vue'
 import AnnoBar from '@/components/AnnoBar.vue'
 import Panel from '@/panel/Panel.vue'
 import { useDocStore, type Scene } from '@/stores/doc'
+import { blockText } from '@/lib/gongwen'
 import { useAnnoStore } from '@/stores/anno'
-import type { SelectionAnchor } from '@/lib/annotations'
+import type { AnnoKind, SelectionAnchor } from '@/lib/annotations'
 import { shortcutBlocked } from '@/lib/keys'
 import type { StageDoc } from '@/stage/model/typeset'
 
@@ -38,7 +41,15 @@ interface Engine {
   locateScene(n: number): void
   locateParagraph(p: number): void
   getReadingSheet(): ReadingSheet | null
-  markReadingText(notes: { p: number; terms: string[]; annos?: { start: number; len: number; quote: string }[] }[]): void
+  markReadingText(notes: {
+    p: number
+    terms: string[]
+    annos?: { id?: string; start: number; len: number; quote: string; kind?: string; label?: string; text?: string }[]
+  }[]): void
+  /** 术语角标：右栏产物面板推下来的词表，由引擎画在当前纸上 */
+  markTerms(list: unknown[]): void
+  /** 产物条目 → 纸上那一句（比段落级定位更精确） */
+  focusReadingSpan(p: number, start: number, len: number, quote: string): void
   /** 当前选区换算成「第几段第几个字」；手动批注工具条用 */
   readingSelection(): SelectionAnchor | null
   /** 批注落定后若焦点在别的段，放开它（跳页会让人选的字离开视野） */
@@ -111,7 +122,11 @@ function locateParagraph(p: number): void {
   engine?.locateParagraph(p)
 }
 
-function markReadingText(notes: { p: number; terms: string[]; annos?: { start: number; len: number; quote: string }[] }[]): void {
+function markReadingText(notes: {
+  p: number
+  terms: string[]
+  annos?: { id?: string; start: number; len: number; quote: string; kind?: string; label?: string; text?: string }[]
+}[]): void {
   engine?.markReadingText(notes)
 }
 
@@ -130,11 +145,78 @@ function onAnnoAdded(p: number): void {
   if (focused != null && focused !== p) engine?.clearParagraphFocus?.()
 }
 
+/* ---------------- 演示用批注 ----------------
+   纸边那道竖标记、悬停卡，都要有一条真批注才看得见。
+   四类各给一条样例，落在不同页：演示时翻到哪一页都至少能看到一个记号，
+   也能说明「记号颜色 = 批注类别」这件事。
+   逐条补齐而不是「有批注就整份跳过」——升级样例时，老用户原有的批注不动，
+   缺的那几条补上；用户删掉的那条不会被重新塞回来（flag 已置）。 */
+const DEMO_ANNOS: { quote: string; kind: AnnoKind; text: string }[] = [
+  { quote: '每周五17:00前报送市水源地保护办公室', kind: 'deadline', text: '周五 17:00 截止，逾期会被通报' },
+  { quote: '重大隐患整改率必须达到100%', kind: 'risk', text: '硬指标，验收时逐源核对' },
+  { quote: '35眼机井的密封性与水质', kind: 'note', text: '管龄超20年的先检，别等渗了才查' },
+  { quote: '市农业农村局负责农业面源污染治理', kind: 'owner', text: '跨部门，得和水利、住建对一次边界' },
+  { quote: '生活污水未经处理直排入库', kind: 'risk', text: '取水口上游3公里，这条必须截污' },
+  { quote: '瞒报漏报的，依法依规严肃追责问责', kind: 'risk', text: '追责条款，汇报口径要统一' },
+]
+const DEMO_FLAG = 'xiyue.anno.demo.v2'
+
+function seedDemoAnnos(): void {
+  if (localStorage.getItem(DEMO_FLAG)) return
+  /* 正文还没到就先不落标记：空场时置了标记，等用户真载入示例就再也补不上了 */
+  if (!docStore.blocks.length) return
+  let added = 0
+  for (const item of DEMO_ANNOS) {
+    if (annoStore.list.some((a) => a.quote === item.quote)) continue
+    const p = docStore.blocks.findIndex((b) => blockText(b).includes(item.quote))
+    if (p < 0) continue
+    const start = blockText(docStore.blocks[p]).indexOf(item.quote)
+    if (annoStore.add({ p, start, len: item.quote.length, quote: item.quote, kind: item.kind, text: item.text })) added++
+  }
+  if (added) localStorage.setItem(DEMO_FLAG, '1')
+}
+
+/* 划词「解释 / 检索」：浮条只负责触发，处理在右栏产物面板（它持有解析结果与检索接口） */
+function onExplainSelection(a: SelectionAnchor): void {
+  window.dispatchEvent(new CustomEvent('xiyue:explain', { detail: { quote: a.quote, p: a.p, start: a.start } }))
+}
+
+function onSearchSelection(a: SelectionAnchor): void {
+  window.dispatchEvent(new CustomEvent('xiyue:search', { detail: { quote: a.quote, p: a.p, start: a.start } }))
+}
+
 /** 引擎钉住 / 放开某一段时回传，右栏批注据此只展开当前段 */
 const onReadingFocus = (e: Event): void => {
   const detail = (e as CustomEvent<{ p: number; page: number; range?: number[] } | null>).detail
   focusedP.value = detail?.p ?? null
   focusedRange.value = detail ? detail.range ?? [detail.p] : null
+}
+
+/* ---------------- 解析产物 → 舞台 ----------------
+   产物面板（panel/ArtifactsPane.vue）不能直接 import 引擎：那块 chunk 只在进舞台时动态加载。
+   所以它派事件，这里接住再转给引擎 —— 与编排台同一套规矩。 */
+const onLocateAnchor = (e: Event): void => {
+  const d = (e as CustomEvent<{ p: number; start: number; len: number; quote: string }>).detail
+  if (!d || typeof d.p !== 'number') return
+  // 先按段落定位（保证翻到正确的页、聚焦该段），再把高亮收到具体那一句
+  locateParagraph(d.p)
+  engine?.focusReadingSpan(d.p, d.start, d.len, d.quote)
+}
+
+const onTerms = (e: Event): void => {
+  engine?.markTerms((e as CustomEvent<unknown[]>).detail ?? [])
+}
+
+/* 编排台「产物」页点条目 → 打开阅读器并停在那一句。
+   产物在主界面，点的时候阅读器通常还没开，所以先开再定位。
+   openReader() 是同步建页的，等两帧让排版落位，字符偏移才对得上。 */
+const onOpenReaderAt = async (e: Event): Promise<void> => {
+  const d = (e as CustomEvent<{ p: number; start: number; len: number; quote: string }>).detail
+  if (!d || typeof d.p !== 'number') return
+  await enterRead()
+  await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+  locateParagraph(d.p)
+  engine?.focusReadingSpan(d.p, d.start, d.len, d.quote)
 }
 
 /* ---------- 编排台 → 舞台 ---------- */
@@ -195,6 +277,7 @@ onMounted(async () => {
   /* 批注按文档指纹分组：先绑定当前正文，再挂载之后的任何批注都落在正确的那一份上 */
   annoStore.load()
   annoStore.bind(docStore.blocks)
+  seedDemoAnnos()
   window.addEventListener('xiyue:panel', onPanelReq)
   window.addEventListener('xiyue:stage-play', onStagePlay)
   window.addEventListener('xiyue:stage-audition', onStageAudition)
@@ -204,6 +287,9 @@ onMounted(async () => {
   window.addEventListener('xiyue:goto-console', onGotoConsole)
   window.addEventListener('xiyue:reading-sheet', syncReadingSheet)
   window.addEventListener('xiyue:reading-focus', onReadingFocus)
+  window.addEventListener('xiyue:locate', onLocateAnchor)
+  window.addEventListener('xiyue:open-reader', onOpenReaderAt)
+  window.addEventListener('xiyue:terms', onTerms)
   window.addEventListener('keydown', onKey)
   await start()
   if (pendingRead) {
@@ -226,7 +312,10 @@ watch(
 /** 换正文就换一份批注：旧文档的批注留在存储里，但不能渲染到新文档上 */
 watch(
   () => docStore.blocks,
-  (bs) => annoStore.bind(bs),
+  (bs) => {
+    annoStore.bind(bs)
+    seedDemoAnnos()
+  },
 )
 
 watch(
@@ -274,6 +363,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('xiyue:goto-console', onGotoConsole)
   window.removeEventListener('xiyue:reading-sheet', syncReadingSheet)
   window.removeEventListener('xiyue:reading-focus', onReadingFocus)
+  window.removeEventListener('xiyue:locate', onLocateAnchor)
+  window.removeEventListener('xiyue:open-reader', onOpenReaderAt)
+  window.removeEventListener('xiyue:terms', onTerms)
   window.removeEventListener('keydown', onKey)
   if (timer) window.clearTimeout(timer)
 })
@@ -284,7 +376,12 @@ onBeforeUnmount(() => {
   <Panel :open="panelOpen" @update:open="panelOpen = $event" />
   <SpatialReading v-if="docStore.hasDoc" :blocks="docStore.blocks" :layout="docStore.doc?.blocks"
     :paper="readingSheet" :focus="focusedP" :focus-range="focusedRange" @mark="markReadingText" @locate="locateParagraph" />
-  <AnnoBar :resolve="resolveSelection" @added="onAnnoAdded" />
+  <AnnoBar :resolve="resolveSelection" :explain="onExplainSelection" :search="onSearchSelection" @added="onAnnoAdded" />
+  <!-- 阅读器里的就地工具：划词解释、文内查找。产物面板不在这一层，
+       所以这两个动作的结果也在这一层就地给，不跳回右栏。 -->
+  <ReadingTools />
+  <!-- 纸面记号的就近预览（批注 / 术语）：永远压在纸上，所以不跟随舞台的暗场令牌 -->
+  <NoteTip />
 
   <!-- 示例正文可以默认就位，但没编排过就只摆纸不出戏。
        大空态只在真的没有正文时出现；只有正文、没有剧本时，一条窄状态条就够，

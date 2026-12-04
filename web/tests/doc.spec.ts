@@ -8,7 +8,7 @@ describe('parseDoc', () => {
     expect(blocks[1].k).toBe('docno')
     expect(blocks[2].k).toBe('title')
     expect(blocks[3].k).toBe('addr')
-    expect(blocks.filter((b) => b.k === 'h2')).toHaveLength(10)
+    expect(blocks.filter((b) => b.k === 'h2')).toHaveLength(11)
     expect(blocks[blocks.length - 1].k).toBe('date')
     expect(blocks[blocks.length - 2].k).toBe('sign')
   })

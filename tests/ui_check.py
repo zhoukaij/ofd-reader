@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -120,16 +121,58 @@ def main() -> int:
           and "backdrop-filter:blur(20px)" not in panel_css, "")
 
     check("顶栏与播放条、三块浮层（分镜表/演出编辑/编排幕表）共用同一组亮令牌",
-          "header, footer, #cue, #fxPanel, #scLayer{" in stage_css and "--bg2:#f3efe5" in stage_css, "")
+          "#stagehead, #stagebar, #cue, #fxPanel, #scLayer{" in stage_css and "--bg2:#f3efe5" in stage_css, "")
 
-    hdr = stage_css.split("header{")[1][:320] if "header{" in stage_css else ""
+    # 这两块曾经是裸标签选择器（header{} / footer{}），而 stage.css 是全局注入的，
+    # 结果组件里任何一个 <footer>（产物卡片底部那行）都会被变成 fixed 的暖白底栏，
+    # 铺在纸页上就是一条白杠。选择器必须是 id，这条守住「不许回退成标签选择器」。
+    check("舞台顶栏/播放条用 id 选择器，不用裸标签（否则污染组件内的同名标签）",
+          "#stagehead{" in stage_css and "#stagebar{" in stage_css
+          and "\nheader{" not in stage_css and "\nfooter{" not in stage_css, "")
+
+    hdr = stage_css.split("#stagehead{")[1][:320] if "#stagehead{" in stage_css else ""
     check("顶栏底色走令牌，不再写死 rgba(6,7,10)",
           "background:var(--surface)" in hdr and "rgba(6,7,10" not in hdr, hdr[:160])
 
-    foot = stage_css.split("footer{")[1][:460] if "footer{" in stage_css else ""
+    foot = stage_css.split("#stagebar{")[1][:460] if "#stagebar{" in stage_css else ""
     check("底部播放条是独立亮面操作条，不再压在画面下缘",
           "background:var(--surface)" in foot and "border-radius:14px" in foot
           and "left:24px" in foot and "rgba(6,7,10" not in foot, foot[:160])
+
+    # 阅读态是同一份界面的另一层：只把亮场令牌在这一层重声明一次，
+    # 用的还是全局那套名字。曾经这里另立过一套 --rs-*，同一个右栏出现两种
+    # 视觉语言；产物面板还被单独放进阅读模式的侧栏，等于给同一件事做两套界面。
+    spatial_css = read("components/spatial-reading.css")
+    reader_block = stage_css.split("#reader{")[1][:1100] if "#reader{" in stage_css else ""
+    check("阅读态沿用全局令牌名，不另立第二套色板",
+          "--surface:#fbf8f0" in reader_block and "--txt:#23252a" in reader_block
+          and not re.search(r"--rs-[a-z0-9-]+\s*:", stage_css)
+          and not re.search(r"--rs-[a-z0-9-]+\s*:", spatial_css), "")
+    check("阅读态不再有独立的产物侧栏（产物在主界面编排台的「产物」页）",
+          "#rside" not in stage_css and "#rside" not in spatial_css
+          and not (WEB / "components" / "ReaderSide.vue").exists(), "")
+    check("产物页在编排台里，与其余三页共用 panel.css",
+          (WEB / "panel" / "ArtifactsPane.vue").exists()
+          and 'data-pane="art"' in read("panel/Panel.vue")
+          and "#pane-art{" in panel_css
+          and "reader-side" not in panel_css, "")
+
+    # 顶栏 / 底部播放条从裸 header / footer 改成了 #stagehead / #stagebar。
+    # 改名时最容易漏的是「别人的让位规则」：panel.css 里 body.panel-open header{right:392px}
+    # 这种写法在改名后不会报错，只是静默失效 —— 右栏一滑出来就压在顶栏按钮和播放条上，
+    # 看起来像"工具栏互相遮挡"。这里把两边的选择器钉在一起。
+    check("编排台让位用的是顶栏/播放条的现名，不是裸 header/footer",
+          "body.panel-open #stagehead{right:392px}" in panel_css
+          and "body.panel-open #stagebar{" in panel_css
+          and "panel-open header" not in panel_css
+          and "panel-open footer" not in panel_css, "")
+    check("舞台的顶栏/播放条规则不再用裸标签选择器",
+          not re.search(r"(^|[\s,>])header\s*[{,]", stage_css)
+          and not re.search(r"(^|[\s,>])footer\s*[{,]", stage_css),
+          "裸 header/footer 会污染组件里同名的语义标签")
+    check("顶栏只保留 阅读 / 特效 / 决策 三个入口",
+          all(k not in read("components/StageHost.vue") for k in ("btnSound", "btnCue", "btnRestart")),
+          "声音 / 分镜表 / 重播 已按需求移除")
 
     # 舞台画面不许再承担播放动作：拖选文字时浏览器照样补一个 click，
     # 以前「点空白=暂停/继续」就把选字当成点纸，选区当场被打断。

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ArtifactsPane from './ArtifactsPane.vue'
 import panelCss from './panel.css?inline'
 import { useDocStore, type Scene } from '@/stores/doc'
 import type { GongwenBlock } from '@/lib/gongwen'
@@ -83,6 +84,7 @@ onBeforeUnmount(() => {
     <div class="panes">
       <button data-pane="chat" class="on">编排台<em id="chatDot" hidden></em></button>
       <button data-pane="script">剧本<b id="paneCount">0</b></button>
+      <button data-pane="art">产物</button>
       <button data-pane="more">资料</button>
       <RouterLink to="/console" class="pane-link" title="工作台：换文档 / 看产物">▤</RouterLink>
       <button class="pane-fold" title="收起编排台（Esc）" @click="emit('update:open', false)">»</button>
@@ -135,6 +137,12 @@ onBeforeUnmount(() => {
         </summary>
         <div class="skill-grid" id="skillGrid"></div>
       </details>
+    </section>
+
+    <!-- 产物：解析出来能回原文的条目。点一条直接进阅读器停在那一句。
+         它和其余三页共用 panel.css 与 tokens.css，不另立配色。 -->
+    <section class="pane" id="pane-art" hidden>
+      <ArtifactsPane />
     </section>
 
     <!-- 资料：导出与能力开关 -->

@@ -13,12 +13,14 @@
   background: transparent; color: var(--dim); text-align: left; font: inherit; cursor: pointer;
 }
 .reading-directory button:hover, .reading-directory button[aria-current] {
-  color: var(--gold2); border-left-color: var(--gold); background: rgba(229,180,92,.11);
+  color: var(--gold2); border-left-color: var(--gold); background: var(--gold-soft, rgba(229,180,92,.11));
 }
 :global(body:has(.reading-directory) #toc) { display: none; }
 :global(#rcontents) {
   flex: 0 0 clamp(112px, 14vw, 205px); min-width: 0;
-  background: #11161c; border-right: 1px solid var(--line2);
+  background: var(--surface-2);
+  border-right: 1px solid var(--line);
+  color: var(--txt);
 }
 .reading-directory.in-reader {
   position: static; width: auto; height: 100%; padding: 17px 10px;
@@ -38,9 +40,13 @@
 .annotation-card, .reader-annotation {
   box-sizing: border-box;
   margin: 0; border: 1px solid var(--annot-line, var(--line2)); border-radius: 7px;
-  background: linear-gradient(130deg, #353130, #171c22 78%);
   color: var(--ink);
 }
+/* 纸边卡片贴在暗场纸页上，保持暗底 */
+.annotation-card { background: linear-gradient(130deg, #353130, #171c22 78%); }
+/* 右栏里的批注卡要跟面板一起翻面：日间是米色卡，夜间才是暗卡。
+   写死暗色会让它在米色面板上变成一块黑补丁。 */
+.reader-annotation { background: var(--surface-2, #151a20); }
 .annotation-card {
   position: absolute; left: 24px; right: 0; padding: 5px 6px;
   font: 11px/18px var(--ui);

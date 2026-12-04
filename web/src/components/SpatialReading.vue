@@ -26,6 +26,8 @@ type Field = {
   quote?: string
   start?: number
   annoId?: string
+  /** 手写原文（不截断）：悬停卡要显示完整的一句，卡片上那栏才截断 */
+  note?: string
 }
 type Relation = { p: number; page: number; hits: string[]; snippet: string }
 
@@ -40,7 +42,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   locate: [paragraph: number]
-  mark: [notes: { p: number; terms: string[]; annos?: { start: number; len: number; quote: string }[] }[]]
+  /** annos 里除了锚点，还带上类别与手写内容 —— 纸上的悬停卡要直接读，不再回查存储 */
+  mark: [notes: {
+    p: number
+    terms: string[]
+    annos?: { id: string; start: number; len: number; quote: string; kind: AnnoKind; label: string; text: string }[]
+  }[]]
 }>()
 
 const annoStore = useAnnoStore()
@@ -78,6 +85,7 @@ const notes = computed(() => {
       quote: anno.quote,
       start: anno.start,
       annoId: anno.id,
+      note: anno.text,
     })
     entries.set(anno.p, fields)
   }
@@ -271,12 +279,24 @@ function dropAnno(id: string, e: Event): void {
  */
 watch(shownNotes, (entries) => {
   const onPage = new Set((props.paper?.points ?? []).map(point => point.p))
-  const annosByP = new Map<number, { start: number; len: number; quote: string }[]>()
+  /* 阅读器里给**整份文档**的批注，不只当前页：
+     双页模式并排两页都是正在读的纸，只画当前页会出现"左页有记号、右页没有"，
+     再往后翻记号又整片消失。舞台态仍然只画当前页 —— 那里纸只有一张。 */
+  const all = !!props.paper?.reader
+  const annosByP = new Map<number, { id: string; start: number; len: number; quote: string; kind: AnnoKind; label: string; text: string }[]>()
   notes.value.forEach((fields, p) => {
-    if (!onPage.has(p)) return
+    if (!all && !onPage.has(p)) return
     const annos = fields
       .filter(field => !!field.annoId && !!field.quote)
-      .map(field => ({ start: field.start ?? -1, len: field.quote!.length, quote: field.quote! }))
+      .map(field => ({
+        id: field.annoId!,
+        start: field.start ?? -1,
+        len: field.quote!.length,
+        quote: field.quote!,
+        kind: field.kind,
+        label: field.label,
+        text: field.note ?? '',
+      }))
     if (annos.length) annosByP.set(p, annos)
   })
   const seen = new Set<number>()

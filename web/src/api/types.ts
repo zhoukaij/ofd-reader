@@ -206,3 +206,135 @@ export interface ChatIn {
   stage?: string
   propagate?: boolean
 }
+
+/* ---------------- 阅读增强产物（全部由服务端规则产出，不调模型） ---------------- */
+
+/** 原文锚点：段落下标 + 段内字符偏移。与批注 models 的 {p,start,len,quote} 同一套坐标。 */
+export interface Anchor {
+  p: number
+  start: number
+  len: number
+  quote: string
+}
+
+export interface OutlineNode {
+  p: number
+  level: number
+  label: string
+}
+
+export interface SummarySection {
+  p: number
+  title: string
+  gist: string
+  anchor?: Anchor
+}
+
+export interface DocSummary {
+  /** extractive = 原文摘句，不是模型概括 */
+  mode: 'extractive'
+  abstract: { text: string; anchor: Anchor | null } | null
+  sections: SummarySection[]
+}
+
+export type KeypointType = 'goal' | 'task' | 'risk' | 'deadline'
+
+export interface Keypoint {
+  id: string
+  type: KeypointType
+  text: string
+  anchor: Anchor
+}
+
+export interface TaskRow {
+  id: string
+  task: string
+  owner: string
+  deadline: string
+  anchor: Anchor
+}
+
+export interface TimelineItem {
+  p: number
+  text: string
+  anchor: Anchor
+}
+
+export interface TimelineNode {
+  key: string
+  label: string
+  seq: number
+  items: TimelineItem[]
+}
+
+export interface NumberPoint {
+  id: string
+  value: string
+  unit: string
+  raw: string
+  anchor: Anchor
+}
+
+export type TermLevel = 'L1' | 'L2'
+
+export interface TermNote {
+  id: string
+  term: string
+  gloss: string
+  level: TermLevel
+  /** defined=原文自带定义 / glossary=内置词典 / manual=人工录入 */
+  source: 'defined' | 'glossary' | 'manual'
+  anchor: Anchor
+}
+
+export interface ReaderStats {
+  paragraphs: number
+  chars: number
+  outline: number
+  keypoints: number
+  tasks: number
+  timeline: number
+  numbers: number
+  terms: number
+  l1: number
+  l2: number
+}
+
+export interface ReaderArtifacts {
+  ok: boolean
+  docId: string
+  stats: ReaderStats
+  outline: OutlineNode[]
+  summary: DocSummary
+  keypoints: Keypoint[]
+  tasks: TaskRow[]
+  timeline: TimelineNode[]
+  numbers: NumberPoint[]
+  terms: TermNote[]
+}
+
+export interface SearchHit {
+  p: number
+  start: number
+  len: number
+  quote: string
+  before: string
+  after: string
+}
+
+export interface SearchResult {
+  ok: boolean
+  hits: SearchHit[]
+  total: number
+  note: string
+}
+
+export interface GlossResult {
+  ok: boolean
+  term: string
+  gloss: string
+  source: 'defined' | 'glossary' | 'none'
+  level?: TermLevel
+  near?: string[]
+  note: string
+}

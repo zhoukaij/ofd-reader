@@ -56,15 +56,15 @@ describe('parseGongwen：切段 + 归一', () => {
     expect(bs[0].k).toBe('redhead')
     expect(bs[1].k).toBe('docno')
     expect(bs[2].k).toBe('title')
-    // 样例扩充为十章、二十八条（二/三/四/六/七/八/九各四条），解析规则不变，断言只跟随样例段数
-    expect(bs.filter((b) => b.k === 'h2').length).toBe(10)
-    expect(bs.filter((b) => b.k === 'item').length).toBe(28)
+    // 样例扩充为十一章、三十三条（二/三/四/六/七/八/九各四条、十节五条），解析规则不变，断言只跟随样例段数
+    expect(bs.filter((b) => b.k === 'h2').length).toBe(11)
+    expect(bs.filter((b) => b.k === 'item').length).toBe(33)
     expect(bs[bs.length - 1].k).toBe('date')
   })
 
-  it('默认样例排成五页，3D 舞台翻页有足够正文可读', () => {
+  it('默认样例排成六页，3D 舞台翻页有足够正文可读', () => {
     const doc = typesetDocument(parseGongwen(DEFAULT_DOC_TEXT), '示例')
-    expect(doc.pages).toHaveLength(5)
+    expect(doc.pages).toHaveLength(6)
     // 每页都得有字，不能靠空白页凑数
     expect(doc.pages.every((p) => p.segs.length > 10)).toBe(true)
   })

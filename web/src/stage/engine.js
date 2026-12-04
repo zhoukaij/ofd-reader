@@ -2172,7 +2172,7 @@ function paintChrome(T, act){
     hint.classList.toggle('calm', hcl);
     hint.textContent = hcl
       ? '已暂停 · 现在可以直接读 · F 全屏滚动阅读 · 空格继续'
-      : '空格 播放/暂停 · ← → 上一幕/下一幕 · R 重播 · C 分镜表 · F 阅读';
+      : '空格 播放/暂停 · ← → 上一幕/下一幕 · F 阅读';
   }
   hint.style.opacity = hcl? '1' : (T>6000 ? '0':'1');
   paintTOC(T);
@@ -2622,7 +2622,7 @@ function buildReader(){
        演出层与逐字动画的内联样式同样清掉 —— 读的时候不该有半透明的字。 */
     sh.querySelectorAll('.dim,.glare,.sheen,.scan,.spark,.caret,.ring,.pen,.focus,.corner,.wet,.band,.ifx,.mark,.mc,.mseal')
       .forEach(n=>n.remove());
-    sh.querySelectorAll('.ch').forEach(c=>{ c.removeAttribute('style'); c.classList.remove('hl', 'reading-annotated'); });
+    sh.querySelectorAll('.ch').forEach(c=>{ c.removeAttribute('style'); c.classList.remove('hl', 'reading-annotated', 'reading-term', 'has-badge', 'reading-focus', 'anno-end', 'anno-hot'); c.removeAttribute('data-lv'); c.removeAttribute('data-term'); c.removeAttribute('data-anno'); c.removeAttribute('data-anno-kind'); });
     /* 景深模糊与透明度是"镜头"，不是文档属性。
        演出中为了让焦点落在当前段，会给整页 .sheet 加 filter:blur()；
        这个内联样式若被一起克隆进来，阅读器里那一页会整页发虚（第一页最明显）。
@@ -2731,6 +2731,8 @@ function openReader(){
   layoutReader();
   rScrollTo(clamp(S.actPage,0,S.pages.length-1), false);
   updateRPage();
+  /* 右栏产物面板挂在阅读器打开时才拉起解析：不进阅读器就不花这份算力 */
+  window.dispatchEvent(new Event('xiyue:reader-open'));
 }
 function closeReader(){
   if(!S.readerOpen) return;
@@ -2864,8 +2866,11 @@ function nextBeat(dir){
    ========================================================================= */
 function bind(){
   $('#btnPlay').onclick=togglePlay;
-  $('#btnRestart').onclick=restart;
-  $('#btnCue').onclick=()=>$('#cue').classList.toggle('on');
+  /* 重播 / 分镜表 / 声音 三个按钮已从顶栏移除（用户：这些不需要）。
+     下面仍保留键盘入口（R / C），所以绑定改成可选 —— 节点不存在时不能抛错，
+     否则 bind() 中段中断，后面所有按钮都不响应。 */
+  const bRestart=$('#btnRestart'); if(bRestart) bRestart.onclick=restart;
+  const bCue=$('#btnCue'); if(bCue) bCue.onclick=()=>$('#cue').classList.toggle('on');
   /* ---- P1/P2 特效面板与画像 ---- */
   $('#btnFx').onclick=()=>{ $('#fxPanel').classList.toggle('on'); $('#cue').classList.remove('on'); };
   $('#btnPersona').onclick=()=>{
@@ -2929,11 +2934,14 @@ function bind(){
     const ref=(S.doc?.blocks||[]).find(b=>(b.segIds||[]).includes(sg.dataset.id));
     if(ref) focusParagraph(ref.p, { scroll:false });
   });
-  $('#btnSound').onclick=()=>{
+  /* 声音开关：顶栏按钮已移除，这里同样做空值守卫。
+     声音仍在（点「播放」时 AU 会按需启动），只是不再给一个常驻按钮。 */
+  const bSound=$('#btnSound');
+  if(bSound) bSound.onclick=()=>{
     if(!AU.on){ if(!auBoot()) return; if(AU.ctx.state==='suspended') AU.ctx.resume(); AU.on=true; AU.lastT=S.T; }
     else { AU.on=false; }
-    $('#btnSound').classList.toggle('on', AU.on);
-    $('#btnSound').textContent = AU.on? '◉ 声音' : '◍ 声音';
+    bSound.classList.toggle('on', AU.on);
+    bSound.textContent = AU.on? '◉ 声音' : '◍ 声音';
   };
   $('#rail').onclick=e=>{
     const r=e.currentTarget.getBoundingClientRect();
@@ -3505,9 +3513,26 @@ function publishReadingSheet() {
     : S.playing && !S.audition ? null : S.pages?.[S.actPage]?.sheet;
   // 以纸面节点判重。同页动画帧不通知 Vue，重排替换纸面时才重建挂点。
   if ((sheet ?? null) === __readingSheet) return;
-  __readingSheet?.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
+  __readingSheet?.querySelectorAll('.reading-annotated').forEach(el => {
+    el.classList.remove('reading-annotated', 'anno-end', 'anno-hot');
+    el.removeAttribute('data-anno');
+    el.removeAttribute('data-anno-kind');
+  });
+  /* 换纸 = 记号全部作废：悬停卡还开着就会指向一张已经不在的纸 */
+  if (__hoverKey) dropTip();
+  __readingSheet?.querySelectorAll('.reading-term,.has-badge').forEach(el => {
+    el.classList.remove('reading-term', 'has-badge');
+    el.removeAttribute('data-lv');
+    el.removeAttribute('data-term');
+  });
   __readingSheet = sheet ?? null;
   window.dispatchEvent(new Event('xiyue:reading-sheet'));
+  /* 换页 = 换了一张克隆纸，角标和句高亮都得在新纸上重画。
+     放在这里而不是交给 Vue：Vue 只知道「纸变了」，不知道每个字现在排在哪。 */
+  paintReaderTerms();
+  /* 批注也一样：进阅读器时点记号的那几个字，在克隆页上是新节点，
+     不按最后一份 notes 重画，读的时候就没有"这一句我标过"。 */
+  if (sheet && S.readerNotes && S.readerNotes.length) markReadingText(S.readerNotes);
 }
 
 function readingSegments(ref, page, sheet = page.sheet) {
@@ -3532,30 +3557,270 @@ export function getReadingSheet() {
   return { page: page.index, sheet, reader, points };
 }
 
+/**
+ * 该在哪几张纸上画阅读痕迹。
+ *
+ * 舞台态只有一张（当前页）；阅读器里是**全部页**：
+ * 双页模式下并排的两页都是"正在读的纸"，只画当前页会让左页有记号、右页没有，
+ * 翻到下一页记号又整片消失 —— 看起来像功能时灵时不灵。
+ */
+function noteSheets() {
+  if (!S.readerOpen) {
+    const page = S.pages?.[S.actPage];
+    return page && __readingSheet ? [{ page, sheet: __readingSheet }] : [];
+  }
+  return (S.rpages || []).flatMap((r, i) => {
+    const page = S.pages?.[i];
+    const sheet = r.pg && r.pg.querySelector('.sheet');
+    return page && sheet ? [{ page, sheet }] : [];
+  });
+}
+
 export function markReadingText(notes) {
-  const page = S.pages?.[S.readerOpen ? S.rCur ?? 0 : S.actPage];
-  const sheet = __readingSheet;
-  if (!page || !sheet) return;
-  sheet.querySelectorAll('.reading-annotated').forEach(el => el.classList.remove('reading-annotated'));
+  S.readerNotes = Array.isArray(notes) ? notes : [];
+  const targets = noteSheets();
+  if (!targets.length) return;
+  for (const t of targets) {
+    t.sheet.querySelectorAll('.reading-annotated').forEach(el => {
+      el.classList.remove('reading-annotated', 'anno-end', 'anno-hot');
+      el.removeAttribute('data-anno');
+      el.removeAttribute('data-anno-kind');
+    });
+  }
+  /* 悬停卡要读的东西：批注的类别、手写内容、原句。
+     只靠 data-anno 存 id，正文节点上不带长文本 —— 纸页会被整套克隆，
+     字符串挂在 dataset 里等于每页复制一份。 */
+  S.readerAnnos = new Map();
+  bindReadingHover();
   const refs = new Map((S.doc?.blocks || []).map(ref => [ref.p, ref]));
   for (const { p, terms, annos } of notes) {
     const ref = refs.get(p);
     if (!ref) continue;
-    const chars = readingSegments(ref, page, sheet);
-    const text = chars.map(el => el.textContent).join('');
-    for (const term of terms || []) {
-      const at = text.indexOf(term);
-      if (at >= 0) chars.slice(at, at + term.length).forEach(el => el.classList.add('reading-annotated'));
-    }
-    /* 手动批注带段内偏移：同一句话在一段里出现两次时，只标人选中的那一处。
-       偏移对不上（正文改过、或跨了排版）再退回按原文找第一处。 */
-    for (const a of annos || []) {
-      if (!a || !a.quote) continue;
-      const at = (a.start >= 0 && text.slice(a.start, a.start + a.quote.length) === a.quote)
-        ? a.start : text.indexOf(a.quote);
-      if (at >= 0) chars.slice(at, at + a.quote.length).forEach(el => el.classList.add('reading-annotated'));
+    /* 一段可以跨两页。原来只取「起始页」那张纸，落在下一页的那半句就没处可画 ——
+       表现是「同一段上的批注，有的有记号、有的没有」，翻到下一页更是一个都不剩。
+       这里对每张纸各取该段在当前页上的字位，谁找得到就在谁上面画。 */
+    for (const { page, sheet } of targets) {
+      if (page.index < ref.page) continue;
+      const chars = readingSegments(ref, page, sheet);
+      if (!chars.length) continue;
+      const text = chars.map(el => el.textContent).join('');
+      for (const term of terms || []) {
+        const at = text.indexOf(term);
+        if (at >= 0) chars.slice(at, at + term.length).forEach(el => el.classList.add('reading-annotated'));
+      }
+      /* 手动批注带段内偏移：同一句话在一段里出现两次时，只标人选中的那一处。
+         偏移对不上（正文改过、或跨了排版）再退回按原文找第一处。 */
+      for (const a of annos || []) {
+        if (!a || !a.quote) continue;
+        let at = (a.start >= 0 && text.slice(a.start, a.start + a.quote.length) === a.quote)
+          ? a.start : text.indexOf(a.quote);
+        let len = a.quote.length;
+        if (at < 0 && len > 6) {
+          /* 整句被排版切到两张纸上时，整句 indexOf 一定落空。
+             退到前半截：记号画在这句话断行的地方，比整条批注凭空消失好。 */
+          at = text.indexOf(a.quote.slice(0, 6));
+          if (at >= 0) len = Math.max(1, Math.min(len, text.length - at));
+        }
+        if (at < 0) continue;
+        const span = chars.slice(at, at + len);
+        for (const el of span) {
+          el.classList.add('reading-annotated');
+          if (a.id) el.dataset.anno = a.id;
+        }
+        /* 记号只画在词尾：一段里批三处，三个记号要落在三句话各自的末尾 */
+        const last = span[span.length - 1];
+        if (last && a.id) {
+          last.classList.add('anno-end');
+          last.dataset.annoKind = a.kind || 'note';
+        }
+        if (a.id) S.readerAnnos.set(a.id, a);
+      }
     }
   }
+}
+
+/* =========================================================================
+   阅读增强：术语角标 + 产物句子级定位
+   ========================================================================= */
+
+let __termBound = false;
+
+/** 术语列表由右栏产物面板推下来；这里只负责画在当前这张纸上。 */
+export function markTerms(list) {
+  S.readerTerms = Array.isArray(list) ? list.filter(t => t && t.anchor) : [];
+  bindReadingHover();
+  if (!__termBound) {
+    __termBound = true;
+    const host = $('#reader');
+    if (host) {
+      /* 角标是伪元素，点不到伪元素本身，所以命中判定挂在 .ch 上。
+         派事件时把词条本体一起带上：阅读器里没有产物面板，收到就能就地出释义卡；
+         编排台的「产物」页只按 id 高亮，不用再查一次。 */
+      host.addEventListener('click', e => {
+        const el = e.target && e.target.closest ? e.target.closest('.ch.has-badge') : null;
+        if (!el || !el.dataset.term) return;
+        const id = el.dataset.term;
+        const note = (S.readerTerms || []).find(t => t.id === id) || {};
+        window.dispatchEvent(new CustomEvent('xiyue:term', {
+          detail: { ...note, id, x: e.clientX, y: e.clientY },
+        }));
+      });
+    }
+  }
+  paintReaderTerms();
+}
+
+/* =========================================================================
+   悬停提示（批注 / 术语）
+   -------------------------------------------------------------------------
+   纸上只留一枚记号：纸是用来读的，把批注正文压在字上就不是阅读器了。
+   悬停才把「这条写了什么」就近摊开 —— 位置即语义，不用去右栏对着找。
+   只监听 mouseover 不监听 mouseout：从字移到纸面空白时 target 变成 .sheet，
+   拿不到 .ch 就等于"离开了"，一条路径收掉两种离开方式（移开 / 移到别处）。
+   ========================================================================= */
+
+let __hoverKey = '';
+let __hoverBound = false;
+let __hotEl = null;
+
+function dropTip() {
+  __hoverKey = '';
+  if (__hotEl) { __hotEl.classList.remove('anno-hot'); __hotEl = null; }
+  window.dispatchEvent(new CustomEvent('xiyue:tip', { detail: null }));
+}
+
+function bindReadingHover() {
+  if (__hoverBound) return;
+  __hoverBound = true;
+  document.addEventListener('mouseover', e => {
+    const el = e.target && e.target.closest ? e.target.closest('.ch') : null;
+    const key = el ? (el.dataset.anno || el.dataset.term || '') : '';
+    if (!key) {
+      if (__hoverKey) dropTip();
+      return;
+    }
+    /* 同一个记号内部逐字移动会连发 mouseover：不判重会把卡片反复重建 */
+    if (key === __hoverKey) return;
+    const sheet = el.closest('.sheet');
+    if (!sheet) return;
+    __hoverKey = key;
+    if (__hotEl) __hotEl.classList.remove('anno-hot');
+    __hotEl = null;
+
+    let detail = null;
+    if (el.dataset.anno) {
+      /* 舞台页的页边卡片已经把这条批注摊开了（SpatialReading 的 page-annotations），
+         再弹一张悬停卡就是同一句话说两遍。记号 + 悬停只属于"要干净纸面"的阅读态。 */
+      if (!S.readerOpen) { dropTip(); return; }
+      const a = S.readerAnnos && S.readerAnnos.get(el.dataset.anno);
+      const mark = sheet.querySelector('.ch.anno-end[data-anno="' + CSS.escape(key) + '"]');
+      if (a) {
+        __hotEl = mark;
+        detail = { type: 'anno', id: a.id, kind: a.kind || 'note', label: a.label || '', text: a.text || '', quote: a.quote || '', p: a.p };
+      }
+    } else {
+      const t = (S.readerTerms || []).find(x => x.id === key);
+      const mark = sheet.querySelector('.ch.has-badge[data-term="' + CSS.escape(key) + '"]');
+      if (t) {
+        __hotEl = mark;
+        detail = { type: 'term', term: t.term, gloss: t.gloss, source: t.source, level: t.level };
+      }
+    }
+    if (!detail) return;
+    const r = (__hotEl || el).getBoundingClientRect();
+    const page = sheet.getBoundingClientRect();
+    __hotEl?.classList.add('anno-hot');
+    /* 卡片不进正文栏：贴纸页右缘（双页时正好落在两页之间的空档），
+       放不下再翻到纸的左缘。贴着记号往右摊会盖住后两行字 —— 预览也不该挡读。 */
+    detail.pr = page.right;
+    detail.pl = page.left;
+    detail.y = r.top;
+    detail.bottom = r.bottom;
+    window.dispatchEvent(new CustomEvent('xiyue:tip', { detail }));
+  });
+  /* 滚走 / 翻页 / 换纸时纸面会重建，不主动收起就会留一张卡片指向已经不在的字 */
+  window.addEventListener('scroll', () => { if (__hoverKey) dropTip(); }, true);
+}
+
+function paintReaderTerms() {
+  const terms = S.readerTerms || [];
+  const targets = noteSheets();
+  if (!targets.length) return;
+  for (const t of targets) {
+    t.sheet.querySelectorAll('.reading-term,.has-badge').forEach(el => {
+      el.classList.remove('reading-term', 'has-badge');
+      el.removeAttribute('data-lv');
+      el.removeAttribute('data-term');
+    });
+  }
+  if (!terms.length) return;
+  const refs = new Map((S.doc?.blocks || []).map(ref => [ref.p, ref]));
+  for (const t of terms) {
+    const ref = refs.get(t.anchor.p);
+    if (!ref) continue;
+    const q = t.anchor.quote || t.term || '';
+    if (!q) continue;
+    /* 与批注同一套：段落跨页时，词可能整个落在下一页，只认起始页就永远画不出来 */
+    for (const { page, sheet } of targets) {
+      if (page.index < ref.page) continue;
+      const chars = readingSegments(ref, page, sheet);
+      if (!chars.length) continue;
+      const text = chars.map(el => el.textContent).join('');
+      let at = -1;
+      if (typeof t.anchor.start === 'number' && text.slice(t.anchor.start, t.anchor.start + q.length) === q) {
+        at = t.anchor.start;
+      }
+      if (at < 0) at = text.indexOf(q);
+      let qlen = q.length;
+      if (at < 0 && q.length > 4) {
+        /* 同批注：词被拆到两页时，标出在本页的那半截并保留角标 */
+        at = text.indexOf(q.slice(0, 4));
+        if (at >= 0) qlen = Math.max(1, Math.min(qlen, text.length - at));
+      }
+      if (at < 0) continue;
+      chars.slice(at, at + qlen).forEach(el => {
+        el.classList.add('reading-term');
+        /* 整词都带 id：悬停落在词的任何一个字上都算"停在这个词上"，
+           只认首字的话，词尾那半个字就是块死区。 */
+        el.dataset.term = t.id;
+      });
+      const first = chars[at];
+      if (first) {
+        first.classList.add('has-badge');
+        first.dataset.lv = t.level || 'L2';
+        first.dataset.term = t.id;
+      }
+    }
+  }
+}
+
+/**
+ * 产物条目 → 纸上那一句。
+ *
+ * 只标句不聚焦段：聚焦会把右栏切成「当前段」，而产物面板此时正挂在「要点」页 ——
+ * 用户点的是清单里的一条，不该顺手把他正在看的清单换掉。
+ * 滚动交给这里，因为 locateParagraph 只保证「这一段在视野里」，句子可能在段尾。
+ */
+export function focusReadingSpan(p, start, len, quote) {
+  const ref = (S.doc?.blocks || []).find(b => b.p === p);
+  if (!ref) return;
+  const target = S.readerOpen
+    ? S.rpages?.[ref.page]?.pg.querySelector('.sheet')
+    : S.pages?.[ref.page]?.sheet;
+  const sheet = target || __readingSheet;
+  if (!sheet) return;
+  sheet.querySelectorAll('.reading-focus').forEach(el => el.classList.remove('reading-focus'));
+  const chars = readingSegments(ref, S.pages[ref.page], sheet);
+  if (!chars.length) return;
+  const text = chars.map(el => el.textContent).join('');
+  let at = -1;
+  if (typeof start === 'number' && start >= 0 && quote && text.slice(start, start + len) === quote) at = start;
+  if (at < 0 && quote) at = text.indexOf(quote);
+  if (at < 0) at = 0;
+  const span = chars.slice(at, at + (len || 1));
+  span.forEach(el => el.classList.add('reading-focus'));
+  const first = span[0];
+  if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
 /**
@@ -3570,13 +3835,24 @@ export function readingSelection() {
   if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
   const range = sel.getRangeAt(0);
   const reader = !!S.readerOpen;
-  const page = S.pages?.[reader ? S.rCur ?? 0 : S.actPage];
-  const sheet = __readingSheet
-    || (reader ? S.rpages?.[S.rCur ?? 0]?.pg.querySelector('.sheet') : page?.sheet);
-  if (!page || !sheet) return null;
+  /* 纸面从选区自己身上找，不信任 __readingSheet 缓存：
+     双页模式下那张缓存可能还指着左边一页，用户在右边那张纸上选字，
+     就被判成「选区不在纸上」，浮条永远不出来 —— 翻过页之后尤其容易出现。
+     向上最近的 .sheet 才是选区真正落在的那张纸。 */
   const startNode = range.startContainer;
   const root = startNode.nodeType === 1 ? startNode : startNode.parentElement;
-  if (!root || !sheet.contains(root)) return null;
+  if (!root || !root.closest) return null;
+  const sheet = root.closest('.sheet');
+  if (!sheet) return null;
+  let page = null;
+  if (S.rpages && S.rpages.length) {
+    /* 阅读器里纸是克隆的，只能按「克隆页包含它」反查是第几页 */
+    const at = S.rpages.findIndex(r => r.pg.contains(sheet));
+    if (at >= 0) page = S.pages[at];
+  }
+  if (!page) page = S.pages?.find(p => p.sheet === sheet);
+  if (!page) page = S.pages?.[reader ? S.rCur ?? 0 : S.actPage];
+  if (!page) return null;
   const refs = (S.doc && S.doc.blocks) || [];
   for (const ref of refs) {
     const chars = readingSegments(ref, page, sheet);

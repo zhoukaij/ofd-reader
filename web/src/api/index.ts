@@ -6,11 +6,15 @@ import type {
   ChatIn,
   ConversationResult,
   CreateJobIn,
+  GlossResult,
   Health,
   Job,
   JobSummary,
+  ParagraphIn,
   PipelineDef,
+  ReaderArtifacts,
   RevisionResult,
+  SearchResult,
   UnitsResult,
 } from './types'
 
@@ -31,6 +35,34 @@ export const api = {
     get: () => request<PipelineDef>('/api/pipeline'),
     put: (def: PipelineDef) => request<PipelineDef>('/api/pipeline', { method: 'PUT', body: def }),
     reset: () => request<PipelineDef>('/api/pipeline/reset', { method: 'POST' }),
+  },
+
+  /**
+   * 阅读增强产物。传的是「读页上已经排好版的段落数组」，
+   * 所以返回的 anchor.start 可以直接当纸上字符偏移用，不需要二次换算。
+   * 超时给 20s：几百段的抽句是纯 Python 规则，正常不到 50ms，慢只可能是服务在冷启动。
+   */
+  reader: {
+    artifacts: (paragraphs: ParagraphIn[], docId = 'doc-001') =>
+      request<ReaderArtifacts>('/api/reader/artifacts', {
+        method: 'POST',
+        body: { paragraphs, docId },
+        timeout: 20_000,
+      }),
+
+    search: (paragraphs: ParagraphIn[], q: string, scope: 'doc' | 'section' | 'kb' = 'doc', section?: number | null) =>
+      request<SearchResult>('/api/reader/search', {
+        method: 'POST',
+        body: { paragraphs, q, scope, section: section ?? null },
+        timeout: 15_000,
+      }),
+
+    gloss: (paragraphs: ParagraphIn[], term: string, context = '') =>
+      request<GlossResult>('/api/reader/gloss', {
+        method: 'POST',
+        body: { paragraphs, term, context },
+        timeout: 15_000,
+      }),
   },
 
   jobs: {

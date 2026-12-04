@@ -256,9 +256,137 @@ _（无）_
   - `tests/ui_check.py` 新增 10 条守这条链（数据层独立、锚点规则、文档分组、工具条不拖首屏、删除键可点等），共 57 条。
 - **已知边界**：批注按段存，跨段选择只取起点段；同一段里同一句话出现两次且用户选的是第二处时，标记可能落到第一处（偏移失效后的兜底行为）。
 
+### T-013 OFD 文件入库：解析成现有契约（段落 + 文本对象）
+
+- **状态**：待做
+- **优先级**：高（现在只能粘纯文本或吃 `doc.json`，接不了真文件）
+- **范围**：新增 `app/ofd/{__init__,package,text,table,to_doc}.py`；`app/api.py` 加 1 条路由；`web/src/api/index.ts` 加方法；不改 `xml.py` / `director.py` / 播放侧
+- **要做什么**：`POST /api/doc/parse` 收一个 `.ofd`，返回 `{docId, title, pages, paragraphs[], textObjects[], tables[], warnings[]}`。`paragraphs[].k` 由**后端**判（复用 `document.py` 规则），前端不再重判。`textObjects[].id` 用 OFD 原生 `TextObject@ID`，让 `xml.py` 的 `textIds` 第一次是真 ID。
+- **验收标准**：
+  - 取 10 份真实公文，段落数与人工标注偏差 ≤2%，`h2` 标题识别 10/10。
+  - `textObjects` 的 `id` 能在原始 `Content.xml` 里 `grep` 到同名 `TextObject`。
+  - 表格文件：`tables[]` 有内容且正文 `paragraphs` 里不出现表格的单元格文字（不污染目录）。
+  - 无 `.ofd` 或解包失败时返回 4xx + 明确原因，不返回空 `paragraphs`。
+- **涉及契约**：是（新路由，非破坏性；`ParagraphIn` / `TextObjectIn` 形状不变）
+- **依据**：`app/api.py:4` 注释「接真 OFD 时，把 OFD 解析出的文本对象转成同样形状的数组即可，播放侧一行不改」——本条即兑现该句。方案见 `xiyue-接入方案.md` §2。
+
 ---
 
-## 五、已完成（近期）
+### T-014 产物层：规则优先，模型只补表达
+
+- **状态**：部分完成（演示版：规则类全部落地）
+- **优先级**：高
+- **范围**：新增 `app/artifacts/{__init__,spec,rule,llm}.py`、`prompts/artifacts/*.txt`；`app/api.py` 加 2 条路由（`/api/doc/{id}/artifacts`、`/api/admin/artifacts`）；不改 `app/pipeline/*`
+- **要做什么**：生成大纲 / 摘要 / 要点 / 任务表 / 时间轴 / 核心数字 / 术语注释，每条带 `anchors[{p,start,len,quote}]`（与 `lib/annotations.ts` 同构）。**规则类走规则**（时间轴←`DEADLINE_RES`、任务表←`DEADLINE×ORG` 同段组合、数字卡←`DATA_RE`），**只有摘要 / 要点 / 术语释义走模型**。SSE 逐类推送，规则类 0.5s 内到。
+- **已落地（演示版）**：`app/artifacts/reader.py` 一个模块出全部 7 类产物，**零模型调用**。路由是 `POST /api/reader/artifacts`、`/api/reader/search`、`/api/reader/gloss`（入参统一为 `paragraphs`，与 `/api/analyze` 同一份契约，锚点天然对齐）。示例公文实测：60 段 / 3812 字 → 大纲 45、要点 10、任务 8、时间轴 11、数据 12、术语 10（L1 5 · L2 5），每条 anchor 都能 `indexOf` 校验。
+- **未做**：模型摘要 / 释义（等知识库）、SSE 逐类推送、`/api/admin/artifacts` 开关。摘要当前是 `mode: "extractive"`（原文摘句），前台标「原文摘句」而非「AI 概括」。
+- **验收标准**：
+  - 任取 20 条产物，`anchors[0].quote` 必须能在 `blocks[p].t` 里 `indexOf` 到（无锚点的条目直接丢弃，不进返回）。
+  - 断网 / 无密钥时：规则类产物（时间轴、任务表、数字卡、大纲）**仍能完整产出**，接口不报 5xx。
+  - 图表数据点 100% 来自 `DATA_RE` 命中或 `tables[]` 单元格，无来源的推测值不进图。
+  - `/api/admin/artifacts` 改 `enabled`/`gate` 后立即生效（无重启），指纹变化可查。
+- **涉及契约**：是（新路由；产物 JSON 为新契约，写入 `web/src/api/types.ts`）
+- **依据**：`document.py` 首段「事实归规则，表达归模型」。方案见 `xiyue-接入方案.md` §3、§5。
+
+---
+
+### T-015 产物面板挂在主界面右栏，不另开一块阅读界面
+
+- **状态**：已完成（演示版，2026-12-04 晚按用户反馈重构）
+- **优先级**：高
+- **范围**：`web/src/panel/Panel.vue`（主标签加第 4 页）、`panel/ArtifactsPane.vue`（新增）、`panel/panel.css`（追加产物页样式）、`web/src/components/ReadingTools.vue`（新增，释义卡 + 文内查找）、`web/src/stage/engine.js`（角标 + 整句定位）、`StageHost.vue` / `stage.css`（阅读态右栏拆掉产物侧栏，只留 `#rnotes`）
+- **要做什么**：产物（要点 / 任务 / 时间轴 / 数据 / 术语 / 检索）是**主界面右栏的一页**，和「编排台 / 剧本 / 资料」并列，点条目才进阅读模式并定位到那一句。阅读模式右栏只保留批注 + 释义卡 + 文内查找。样式**只有一套**：全部读 `panel.css` 上的 `--surface/--txt/--line/--gold`，不再为产物面板单立色板。
+- **已落地（演示版）**：
+  - `Panel.vue` 主标签新增「产物」，`device/engine.js` 的 pane 列表加 `art`，切换逻辑与其余三页一致。
+  - `ArtifactsPane.vue`：内层 6 个子标签（要点 / 任务 / 时间轴 / 数据 / 术语 / 检索）；条目点击 → 派 `xiyue:locate` → `StageView` 调 `engine.locateParagraph(p)` 并进阅读态；术语条目点击 → `xiyue:locate` + 正文角标高亮联动。
+  - `StageHost.vue` 的 `#rbody` 回到「目录 / 纸 / 批注」三块，右侧只有 `<aside id="rnotes">`（原 id 未变），`SpatialReading` 的 `Teleport to="#rnotes"` 一行未改。`#rside` / `#rart` / `#rside-tabs` 已从 DOM 与 `stage.css` 里移除。
+  - `ReadingTools.vue`：阅读层上的两件就地工具 —— 术语释义卡（点正文角标弹出，带 L1/L2 与来源标签）+ 文内查找条（划词点「检索」后出现，`n / total` + ↑↓ 循环走，不打开右栏）。
+  - 引擎新增 `markTerms` / `paintReaderTerms` / `focusReadingSpan`，角标用 `.ch.has-badge::after` 绝对定位（**不插字符流**，插了会撑开纸页字位），换页在 `publishReadingSheet` 里自动重画。实测第 1 页 6 个角标、整句定位高亮 82 字，纸页 `lines` 无位移。
+- **两处已废弃的做法（勿回退）**：
+  - `components/ReaderSide.vue` + `components/reader-side.css` 已删除。它们把产物做成阅读模式内的独立侧栏，并自带一套 `--rs-*` 色板（日间/夜间各一份），等于同一位置放了两套设计语言。
+  - 阅读态顶栏 `#rbar`、左目录 `#rcontents`、右栏 `#rside` 不再各自写死暗场值；阅读层沿用全局令牌，与首页同色。夜间由 `html[data-theme='dark']` 统一接管。
+- **顺带修复**：`stage.css` 里的 `header{}` / `footer{}` 是裸标签选择器，而它是全局注入的 —— 新增组件里只要有 `<footer>` 就会被变成 fixed 白条铺在纸页上。已改为 `#stagehead` / `#stagebar`。
+- **验收标准**：
+  - 首页「产物」页与「编排台 / 剧本 / 资料」同色系，无独立色板（`ui_check.py`：`--rs-` 在 `stage.css` / `spatial-reading.css` 里零命中）。
+  - `#rnotes` 仍然存在且 `Teleport to="#rnotes"` 未改一行，批注功能回归全绿（`probe_anno.mjs`）。
+  - 点击任一产物条目：进阅读态，页码跳到 `anchor.p` 所在页，`reading-annotated` 字数 === `anchor.len`。
+  - 角标渲染后纸页 `lines[].x1` 与未渲染时逐行相等；翻页后旧角标数量为 0（无泄漏）；角标密度单页 ≤3、同一术语只标首现。
+- **涉及契约**：否（纯前端，除非产物字段调整）
+- **依据**：用户反馈「为什么做了两套样式、这些功能为什么不在第一个模式下做」。`engine.js:3536` `markReadingText`、`:3563` `readingSelection`。方案见 `xiyue-接入方案.md` §4.1、§4.2。
+
+---
+
+### T-016 检索与划词动作（复用 AnnoBar）
+
+- **状态**：已完成（演示版）
+- **优先级**：中
+- **范围**：`web/src/components/AnnoBar.vue`（加动作分组）、`panel/ArtifactsPane.vue`（检索子标签）、`ReadingTools.vue`（文内查找条）、`engine.js`（复用 `readingSelection`，不改选区逻辑）
+- **要做什么**：① 本文检索：输入词 → 命中段落列表（前后 20 字）→ 点击跳段 + 高亮，复用 `annos` 通道传 `{start,len,quote}`；② 划词浮条加「AI 解释 / 检索本文 / 提问」三个动作，与原有「时限/主体/风险/备注」分两组，`mode` 区分。
+- **已落地（演示版）**：`AnnoBar.vue` 在四类批注后加一道竖线，接「解释 / 检索」两个动作（不落存储、点完即收）；检索放在主界面右栏「产物 · 检索」子标签，支持「全文 / 当前节」两个 scope，`kb` scope 明确返回「知识库尚未接入」而不是假装搜过；阅读态里的「检索」由 `ReadingTools.vue` 接成底部查找条（`n / total` + ↑↓ 循环）。解释接口按「文内定义 > 词典 > 未收录」返回，未收录时给相近词条，**不编释义**。实测：选「水水源地安全隐患大排」→ 解释得相近词、检索得 1 处命中；「排查」全文 14 处。
+- **顺带修复**：`readingSelection` 原先信任 `__readingSheet` 缓存，双页模式/翻过页后用户在另一张纸上选字会被判成「不在纸上」，浮条永不弹出。已改为从选区节点向上找最近的 `.sheet`，再按「哪个 `.rpage` 包含它」反查页号。
+- **验收标准**：
+  - 5 万字文档内输入→出结果 ≤50ms（前端 `indexOf`，不发请求）。
+  - 划词浮条：原有四类批注流程回归通过（`probe_anno.mjs`），新增三动作不抢焦点、Esc 仍能关闭。
+  - 检索结果点击后定位段落与 `anchor.p` 一致，命中词高亮字数与查询词长度相等。
+- **涉及契约**：否
+- **依据**：项目当前无任何检索（`grep -rn "检索|search" web/src` 零命中）。方案见 `xiyue-接入方案.md` §4.3、§4.4。
+
+### T-017 演示数据源：先用现有正文，不接真 OFD
+
+- **状态**：已完成（决策）
+- **优先级**：高（决定演示节奏）
+- **要做什么**：按「优先演示这些功能」的决定，暂缓 T-013 的真实 OFD 解析。产物层与阅读端直接吃 `docStore.blocks`（前端已排好版的段落数组），`/api/reader/*` 的入参就是这份数组 —— 产物锚点的 `p/start` 不需要二次换算，也不存在前后端两套切段规则对不齐的问题。
+- **为什么可行**：`app/api.py` 顶部注释本来就写着「接真 OFD 时，把解析出的文本对象转成同样形状的数组即可，播放侧一行不改」。演示版只是把这句话提前兑现，入口换成了示例正文。
+- **接真 OFD 的改动面**：只在 `paragraphs` 的生产端加一层（即 T-013），`ArtifactsPane.vue` / 引擎 / 产物规则一行不改。
+
+---
+
+### T-018 批注记号 + 悬停卡（纸面只留一道记号）
+
+- **状态**：已完成（演示版，2026-12-04 夜）
+- **优先级**：高（用户直接点名：「注解不是应该有个图标，鼠标放上去就能看到吗」）
+- **范围**：`web/src/stage/stage.css`（`.ch.anno-end`）、`web/src/stage/engine.js`（`markReadingText` / `bindReadingHover` / `noteSheets`）、`web/src/components/NoteTip.vue`（新增）、`SpatialReading.vue`（批注 emit 带类别与原文）、`StageView.vue`（挂 `NoteTip` + 两条演示批注）
+- **要做什么**：批注在纸上是**一道竖记号**（词尾页边，按类别着色：时限金 / 主体青 / 风险红 / 备注灰），鼠标停在这句话上就近摊开一张卡：类别 + 我写的那句 + 被标的原句。不把批注正文直接压在字上 —— 纸是用来读的。
+- **已落地**：
+  - `.ch.anno-end::after` 伪元素绝对定位（仍不插 `<sup>`，插了会撑开字位）；整句 `.reading-annotated` 保留暖黄底。
+  - `NoteTip.vue`：237px 暖白卡（写死色值，不跟 `:root` —— 舞台是暗场、纸是暖白，跟令牌会出现黑卡贴白纸），`pointer-events:none`，贴**纸页外缘**（`page.right + 10`，右边放不下翻到纸左缘），不吃正文的划词与悬停；鼠标移开记号自己收。
+  - 悬停判定挂在 `document` 的 `mouseover`（`mouseout` 不用 —— 移到纸面空白时 target 就不是 `.ch`，一条路径收掉两种离开方式）；同一记号内部逐字移动用 `__hoverKey` 判重，否则卡片会被反复重建。
+  - 舞台态**不弹**悬停卡：那里页边卡片（`SpatialReading` 的 `page-annotations`）已经把同一条批注摊开了，两处一起出就是同一句话说两遍。
+  - 阅读器里批注改为**整份文档全画**（`noteSheets()` 返回全部 `.rpage`）：双页模式并排两页都是正在读的纸，只画当前页会出现「左页有记号、右页没有」。
+  - 演示样例：内置示例正文首次载入时补两条批注（风险「重大隐患整改率必须达到100%」、时限「每周五17:00前报送…」），`localStorage['xiyue.anno.demo.v1']` 只补一次，且当前文档已有批注时绝不塞。
+- **验收标准**（真实 Chrome CDP，`var/_shot/probe-final.mjs`）：
+  - 阅读器 `perPage` 记号数：第 1 页 1 枚（风险）、第 3 页 1 枚（时限），翻页不丢。
+  - 悬停时限那条 → 卡面「时限 / 我的批注 / 周五 17:00 截止，逾期会被通报 / 「每周五17:00前报送市水源地保护办公室」」；移到纸面空白 → 卡片消失（`CLOSED_AFTER_LEAVE true`）。
+  - 舞台态同一条批注：记号在（`marks 1`），悬停**不出**卡（`STAGE_TIP null`）。
+  - `vue-tsc --noEmit` 0 错、`vitest` 69 条通过。
+- **涉及契约**：否（批注 emit 只是多带 `id/kind/label/text`，锚点 `{p,start,len,quote}` 未变）
+
+---
+
+### T-019 演示样例做厚：正文补「暗访发现问题」一节 + 三处产物取样修正
+
+- **状态**：已完成（演示版，2026-12-04 夜）
+- **优先级**：高（用户：「这个 ofd 你是能改的，做一点好的样例，让我的演示效果更好一点」）
+- **范围**：`web/src/lib/gongwen.ts`（示例正文 +6 段）、`app/artifacts/reader.py`（`NUM_RE` / `build_numbers` / `build_tasks` / `build_timeline` / `ORG_RE`）、`web/src/lib/demoScenes.ts`（改文本定位）、`web/src/views/StageView.vue`（演示批注 6 条）、`web/src/stage/engine.js`（跨页批注）、`web/tests/*`（跟随样例的断言）
+- **要做什么**：演示数据要能撑住「产物面板每一页都有肉」。原样例十章二十八条、2936 字，产物抽出 39 / 10 / 8 / 5 / 5 / 10 —— 任务表一半没主体、时间轴 5 个点、数据卡 5 个且全在第 1 页，演示到「任务 / 时间轴 / 数据」三页时明显单薄。
+- **已落地**：
+  - **正文加一节「十、暗访发现问题与挂牌督办」（原「十、附则」顺延为十一）**：5 处具体问题（青山水库取水口直排、白鹭湖网箱反弹、城西 3 号机井破损、临江分局迟报、双桥备用水源切换装置失效），每条写清**责任单位 + 整改限期**，后接收口（挂牌销号）、整改要求（两级签字、反弹重挂）、公开答复（5 个工作日）、举一反三（每季度暗访）。正文 60 段 / 3812 字，排 6 页（末页 22 行，不是空页）。
+  - **任务表改成两条通道**（`strong` 有主体有时限 / `weak` 只有其一），名额先给 `strong`：8 条里 6 条「谁办、几号前办完」，第一屏就能督办；原来顺序取，前几段的「阶段安排」把名额吃光。
+  - **时间轴补区间终点**：原来「2026年8月1日至9月15日」只记起点，`ABS_DATE` 一命中就 `continue`，把督查截止日整天漏掉。改为继续扫 `MONTH_DATE`（前置断言已挡住重复），并统一补年份。5 → 11 个节点。
+  - **数据卡按段等距取样**：原来从头顺序取，10 个名额全花在第 1 页。改为按有数字的段落等距取 12 个，段内优先取百分比（整改率是整份文件的分母）。覆盖第 7~50 段，`100% / 5 处 / 3 公里 / 1200 平方米` 都在。
+  - **`NUM_RE` 补量纲**（项 / 次 / 吨 / 小时 / 分钟 / 人 / 台 / 套 / 座 / 条 / 份），加 `(?<![第\d.])` 挡序数；`ORG_RE` / `_ORG_SUFFIX` 补「管理处 / 集团 / 公司」—— 否则「青山湖管理局」「市供水集团」抽不出来。
+  - **演示剧本改成文本定位**：`demoScenes.ts` 原来 19 处写死 `p: 27`，正文一插段落款那幕就演到别人身上。现在只声明「演哪句话」，`resolveDemoScenes()` 到正文里找（整句 → 前 10 字 → target），重复句用 `at` 提示就近。顺带补 2 幕（暗访实录、督办收口），19 → 21 幕。
+  - **演示批注 4 → 6 条**，四类齐（时限 / 风险 / 主体 / 备注），跨 6 页分布；`xiyue.anno.demo.v2` 逐条补齐（已有批注不覆盖、删掉的不回填）。
+  - **修跨页批注丢失**：`markReadingText` / `paintReaderTerms` 原来只画段落的**起始页**，整句被排版切到两页时 `indexOf` 必然落空 → 那条批注凭空消失。改为对每张纸各取该段在本页的字位；实在只剩半截时退到前 6 字（记号画在断行处），不再整条丢。
+- **验收标准**（真实 Chrome CDP，`var/_shot/probe-sample.mjs` / `probe-diag2.mjs`）：
+  - 产物面板：任务 8 条（6 条主体+时限齐全）、时间轴 11 节点、数据 12 张（跨第 7~50 段）、术语 10 条。
+  - 批注记号 `#rstack .ch.anno-end` = **6**（修复前 5，缺的是跨页那条「35眼机井」）。
+  - `vue-tsc --noEmit` 0 错；`vitest` 69 条通过；`verify.ps1` 离线 10 项全绿。
+- **涉及契约**：否（`{p,start,len,quote}` 未变；产物 JSON 字段未变，只是取值更全）
+
+---
+
+
 
 | 完成日 | 条目 | 结果 |
 |---|---|---|
@@ -268,6 +396,12 @@ _（无）_
 | 2026-12-04 | 剧本行显示幕标签 + 主体名修正 | 编排台剧本行前置 `.tg` 标签（19/19 行、行高不变）；`cutOrgLead()` 剥掉「由/报/经」等谓词（`7f9798d`）；`verify.ps1` 10 项全绿 |
 | 2026-12-04 | 手动批注（数据层 + 持久化） | 新增 `lib/annotations.ts` + `stores/anno.ts`（按文档指纹分组、锚点按原文找回）+ `AnnoBar.vue` 选字浮条 + 卡片删除；`vitest` 15 条、`ui_check` 57 条、真实 Chrome 端到端（含刷新与删除）全绿 |
 | 2026-12-04 | 演示加演：AI 后端管理怎么讲 | 手册第五节从「工作台 2 分钟」重写为「AI 后端 3 分钟」（三个把手：提示词 / 流程 / 边界 + 逐句口播）；实测提示词 9 份、指纹 12 位、保存 19ms 生效、验证生效 8.1s/6 幕/指纹一致；纠正两处失实（六步里第 1、6 步是代码；模型失败会回退规则导演而不是「不编假剧本」）；提示词页返回链改到 `/console`（`7e5b4c5` `ab6d683`） |
+| 2026-12-04 | 阅读增强演示版（规则产物 + 锚点回跳） | 后端 `app/artifacts/reader.py` 出 7 类产物、**零模型调用**，每条带 `{p,start,len,quote}` 且 `indexOf` 校验不过就丢；路由 `/api/reader/artifacts|search|gloss`。示例公文 49 段 / 2936 字 → 大纲 39、要点 10、任务 8、时间轴 5、数据 5、术语 10；正文角标 6 个/页、整句高亮 82 字，纸页 `lines[].x1` 无位移 |
+| 2026-12-04 | 产物面板从阅读模式移到主界面右栏（T-015 重构） | `Panel.vue` 主标签加「产物」，新增 `panel/ArtifactsPane.vue` + `components/ReadingTools.vue`；**删除** `components/ReaderSide.vue` 与 `components/reader-side.css`（自带的 `--rs-*` 双套色板一并废掉）。阅读模式右栏回到只放批注，阅读态顶栏/左目录/右栏改读全局令牌，与首页同色。`ui_check.py` 增两条守则：`--rs-` 零命中、产物页必须挂在 `#pane-art` |
+| 2026-12-04 | 右侧栏遮挡顶栏/播放条（选择器改名漏改） | `stage.css` 把裸 `header`/`footer` 改成 `#stagehead`/`#stagebar` 时，`panel.css` 里给右栏让位的 `body.panel-open header{right:392px}` / `footer{right:404px}` 没跟着改 → 静默失效，右栏一滑出就压在顶栏按钮和播放条右半截上。已改 `#stagehead`/`#stagebar`；`body.stage-idle footer`、`body.no-scenes footer`、`body.stage-idle header button` 三处同类漏改一并修。右缘把手 `.panel-tab` 与页码 `#hud` 原本都 50% 垂直居中、互相压住，把手下移 62px；右栏展开时收起 `#hud`（它会被挤到纸面上压正文）。`ui_check.py` 新增三条守则钉住：让位必须用现名、stage.css 不许有裸 `header`/`footer`、顶栏只留三个入口 |
+| 2026-12-04 | 顶栏精简：去掉声音 / 分镜表 / 重播 | `StageHost.vue` 删三个按钮；`engine.js` 的 `#btnRestart` / `#btnCue` / `#btnSound` 绑定改空值守卫（节点不存在不能抛错，否则 `bind()` 中段中断、后面按钮全失效）；键盘 `R` / `C` 仍可用但不再在提示条里宣传 |
+| 2026-12-04 | 全局样式污染修正 | `stage.css` 的 `header{}` / `footer{}` 是裸标签选择器且全局注入，任何组件里的 `<footer>` 都会被变成 fixed 白条压在纸页上 → 改 `#stagehead` / `#stagebar`。另修 `readingSelection` 信任 `__readingSheet` 缓存导致双页模式划词浮条不弹 |
+| 2026-12-04 | 批注记号 + 悬停卡（T-018） | 纸面只留一道竖记号（按类别着色），悬停出就近卡（类别 / 我写的 / 原句），卡贴纸页外缘不压正文；舞台态不弹（页边卡片已摊开），阅读器整份文档全画（双页不再半页有半页无）；内置示例首次载入补两条演示批注，只补一次。`vue-tsc` 0 错、`vitest` 69 条、CDP 实测记号/悬停/收起全绿 |
 | — | 六段编排流水线 | 6 套离线测试通过（`tests/*_check.py`） |
 | — | 修订层（对话 / 定向重试 / 撤销） | 后端 `revisions.py` + 前端 `RevisionPanel.vue` 已接通，`revision_check.py` 34 项通过 |
 

@@ -421,7 +421,7 @@ body.stage-picking .sheet{cursor:crosshair}
 
    注意 stage.css 的 :root 把全局令牌压成了暗场（见文件头），
    所以这几个容器必须把亮值显式再声明一遍，不能指望继承。 */
-header, footer, #cue, #fxPanel, #scLayer{
+#stagehead, #stagebar, #cue, #fxPanel, #scLayer{
   --bg:#ded7c7; --bg2:#f3efe5;
   --surface:#fbf8f0; --surface-2:#f4f0e6; --sunken:#ece6d9;
   --raise-1:rgba(70,54,26,.035); --raise-2:rgba(70,54,26,.062); --raise-3:rgba(70,54,26,.095);
@@ -434,7 +434,7 @@ header, footer, #cue, #fxPanel, #scLayer{
   color:var(--txt);
 }
 
-header{
+#stagehead{
   position:fixed; left:0; right:0; top:0; height:62px; z-index:40;
   display:flex; align-items:center; gap:12px; padding:0 22px;
   background:var(--surface);
@@ -451,17 +451,17 @@ header{
 .brand b{font-size:13.5px;letter-spacing:.3em;color:var(--txt);font-weight:600}
 .brand span{font-size:10px;letter-spacing:.18em;color:var(--muted);margin-top:3px}
 .grow{flex:1}
-header button{
+#stagehead button{
   font:inherit;font-size:11.5px;height:29px;color:var(--sub);background:var(--raise-1);
   border:1px solid var(--line);border-radius:7px;padding:0 11px;cursor:pointer;transition:.18s;
   display:inline-flex;align-items:center;gap:5px;
 }
-header button:hover{color:var(--txt);background:var(--raise-2);border-color:var(--line2)}
-header button.on{
+#stagehead button:hover{color:var(--txt);background:var(--raise-2);border-color:var(--line2)}
+#stagehead button.on{
   color:#241a07;background:linear-gradient(150deg,#e8be72,#c89a44);
   border-color:transparent;font-weight:600;
 }
-header button:focus-visible,.speed button:focus-visible,.play:focus-visible{
+#stagehead button:focus-visible,.speed button:focus-visible,.play:focus-visible{
   outline:none; box-shadow:0 0 0 2px var(--gold-line);}
 
 /* 右上角页码 + 竖点 */
@@ -492,7 +492,7 @@ header button:focus-visible,.speed button:focus-visible,.play:focus-visible{
 
 /* 底部控制条 —— 独立的一块操作条，不再是一条压在画面下缘的暗色渐变。
    播放/暂停只在这里：纸面可以放心拖选文字，不会被当成"点了一下纸"。 */
-footer{
+#stagebar{
   position:fixed;left:24px;right:24px;bottom:16px;height:58px;z-index:40;
   display:flex;align-items:center;gap:14px;padding:0 14px;
   background:var(--surface);
@@ -638,6 +638,48 @@ footer{
   background: rgba(229,180,92,.34);
   box-shadow: 0 1px #b58033;
 }
+/* 术语：整词淡蓝底 + 首字右上角一个点。
+   角标绝不能插 <sup>：纸页是绝对定位的字位，行内多一个元素会把这一行的排版撑开，
+   后面所有字整体右移 —— 绝对定位的伪元素不参与布局，是唯一安全的做法。 */
+.ch.reading-term{
+  background: rgba(74,134,216,.15);
+  box-shadow: 0 1px rgba(74,134,216,.55);
+}
+.ch.has-badge{ position:relative; z-index:6 }
+.ch.has-badge::after{
+  content:''; position:absolute; right:-1.5px; top:-2px; width:4.5px; height:4.5px; border-radius:50%;
+  background:#4a86d8; box-shadow:0 0 0 1.5px #F5F0E2; pointer-events:none;
+}
+.ch.has-badge[data-lv="L1"]::after{ background:#2f6fc4 }
+.ch.has-badge[data-lv="L2"]::after{ background:#7d9dc4 }
+/* 悬停可读的记号要"抬手"：角标放大一档，告诉人这里可以停一下。
+   只改伪元素，不动字形尺寸 —— 角标一撑，整行的字位就会跟着挪。 */
+.ch.has-badge:hover::after{ transform:scale(1.7) }
+.ch.has-badge::after{ transition:transform .12s ease }
+
+/* 手动批注：词尾页边一枚竖标记，不是圆点。
+   圆点已经是术语的记号，两种痕迹必须一眼分得开；批注是"人写的一句话"，
+   所以做成夹在页边的便签条，而不是又一个数据点。
+   仍然用伪元素绝对定位：插 <sup> 会把这一行的字位整体顶开（AGENTS 里已记过这条）。 */
+.ch.anno-end{ position:relative; z-index:7 }
+.ch.anno-end::after{
+  content:''; position:absolute; right:-13px; top:-1px; width:3px; height:11px;
+  border-radius:1px 2px 2px 1px; background:#b07c24;
+  box-shadow:0 0 0 1px rgba(255,253,244,.92), 0 1px 2px rgba(72,56,28,.28);
+  pointer-events:none; transition:width .12s ease, box-shadow .12s ease;
+}
+.ch.anno-end[data-anno-kind="owner"]::after{ background:#237f72 }
+.ch.anno-end[data-anno-kind="risk"]::after{ background:#ae352c }
+.ch.anno-end[data-anno-kind="note"]::after{ background:#5b6472 }
+/* 悬停：便签条变宽一点，颜色更实。不做动画循环 —— 纸上的东西不该自己动 */
+.ch.anno-end.anno-hot::after{ width:6px; box-shadow:0 0 0 1px #FFFDF4, 0 2px 5px rgba(72,56,28,.34) }
+
+/* 产物定位：金底 + 底线。与批注的暖黄底不同 ——
+   批注是「人标的」，产物是「系统指给你看的」，两种痕迹要能一眼分开。 */
+.ch.reading-focus{
+  background: rgba(229,180,92,.52);
+  box-shadow: 0 2px 0 rgba(176,124,36,.85);
+}
 /* 标题立体：用"亮边 + 暗影"把字挤出来，不用十几层实心投影 ——
    实心层多了在纸上就是"打印重影"，放大看像没印好。 */
 .seg.x3 .ch{
@@ -769,51 +811,86 @@ footer{
 /* 阅读器：不参与 3D、不参与时间轴。它只做一件事 —— 停下来能像 PDF 一样正常读。
    演出里那一摞纸是"演"，这里这一摞纸是"文"。 */
 #reader{
-  position:fixed; inset:0; z-index:70; background:#0B0D11;
+  position:fixed; inset:0; z-index:70; background:var(--bg);
   display:flex; flex-direction:column;
   opacity:0; pointer-events:none; transition:opacity .3s ease;
+
+  /* 阅读态是半开的阅览室，不跟剧场那块暗场走。
+     这里只把「亮场」的令牌在这一层重新声明一遍 —— 用的还是全局那套名字
+     （--bg / --surface / --txt / --line …），不另立 --rs-* 之类的第二套色板。
+     值与 styles/tokens.css 的 :root 一致，改那边记得同步这里。
+     范围只到 #reader 子树：舞台、顶栏、播放条仍然关灯。 */
+  --bg:#ded7c7; --bg2:#f3efe5;
+  --surface:#fbf8f0; --surface-2:#f4f0e6; --sunken:#ece6d9;
+  --raise-1:rgba(70,54,26,.035); --raise-2:rgba(70,54,26,.062); --raise-3:rgba(70,54,26,.095);
+  --line:rgba(70,54,26,.13); --line2:rgba(70,54,26,.22);
+  --txt:#23252a; --sub:#54585f; --muted:#6e727a; --dim:#8e929a;
+  --ink:#23252a; --gold:#9c6c1a; --gold2:#c89a44;
+  --gold-soft:rgba(156,108,26,.1); --gold-line:rgba(156,108,26,.3);
+  --teal:#237f72; --red:#ae352c; --blue:#3f6fa8;
+  /* 文字色也要给：body 上继承来的是舞台的浅灰字，只声明 --txt 不改 color 本身，
+     米色底上会出现一片浅灰字。 */
+  color:var(--txt);
 }
 #reader.on{opacity:1;pointer-events:auto}
+/* 阅读器是全屏层，演出控件必须让开。
+   footer 是 fixed + 暖白底，压在纸上就是一条白杠，比"少一个控件"难看得多；
+   其余几件（进度点、字幕、快捷键提示、刻度尺）同理，读到正文时都不该在场。
+   注意这里必须用 id 而不是 `footer`：右栏产物卡片里也有 <footer>（要点类型行），
+   用标签选择器会把卡片内容一起藏掉 —— 上一版就踩了这个坑。 */
+body.reading #stagebar,
+body.reading #hud,
+body.reading #caption,
+body.reading #hint,
+body.reading #fps,
+body.reading #toc,
+body.reading #gauge{ display:none }
+/* 阅读态顶栏：跟着 #reader 上那组亮令牌走，和首页栏框同色。
+   原来写死 #101319，从首页点「阅读」会突然变成一片黑 —— 像换了套主题。 */
 #rbar{
   flex:0 0 auto; height:54px; display:flex; align-items:center; gap:14px; padding:0 22px;
-  border-bottom:1px solid rgba(255,255,255,.07);
-  background:linear-gradient(180deg,#101319,#0B0D11);
+  border-bottom:1px solid var(--line);
+  background:var(--surface);
+  color:var(--txt);
 }
-#rbar .t{font-size:12px;letter-spacing:.22em;color:#fff}
-#rbar .p{font:11px Consolas,monospace;color:var(--muted);min-width:64px}
+#rbar .t{font-size:12px;letter-spacing:.22em;color:var(--txt)}
+#rbar .p{font:11px Consolas,monospace;color:var(--dim);min-width:64px}
 #rbar .grow{flex:1}
 #rbar button{
-  font:inherit;font-size:11.5px;color:var(--dim);background:rgba(255,255,255,.04);
+  font:inherit;font-size:11.5px;color:var(--sub);background:var(--raise-1);
   border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer;transition:.18s;
 }
-#rbar button:hover{color:#fff;background:rgba(255,255,255,.09)}
-#rbar button.on{color:#0d0f13;background:var(--gold);border-color:var(--gold);font-weight:600}
+#rbar button:hover{color:var(--txt);background:var(--raise-2)}
+#rbar button.on{color:#241a07;background:linear-gradient(150deg,#e8be72,#c89a44);border-color:transparent;font-weight:600}
 /* 正文区 + 右侧批注栏：像 WPS 一样并排，批注绝不压在纸上 */
 #rbody{display:flex;flex:1;min-height:0}
 #rscroll{flex:1;min-width:0;overflow:auto;padding:26px 0 90px;scroll-behavior:smooth;
-  background:radial-gradient(120% 70% at 50% 0%, #16191F 0%, #0B0D11 62%)}
+  background:radial-gradient(120% 70% at 50% 0%, #efe9dc 0%, #ded7c7 62%)}
 #rstack{display:flex;flex-direction:column;align-items:center;gap:26px}
 #rstack.two{flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:flex-start;
   gap:20px;padding:0 22px}
 .rwrap{position:relative;flex:0 0 auto}
 .rpage{position:absolute;left:0;top:0;transform-origin:top left;background:#F7F2E5;
-  box-shadow:0 20px 50px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.07)}
+  box-shadow:0 18px 44px -18px rgba(72,56,28,.42), 0 0 0 1px rgba(70,54,26,.08)}
 .rpage .sheet{box-shadow:none}
 .rno{position:absolute;left:50%;transform:translateX(-50%);bottom:-17px;
-  font:9px Consolas,monospace;color:#4E535D;letter-spacing:.1em}
+  font:9px Consolas,monospace;color:var(--dim);letter-spacing:.1em}
 #reader ::-webkit-scrollbar{width:9px}
-#reader ::-webkit-scrollbar-thumb{background:#2A2F38;border-radius:5px}
+#reader ::-webkit-scrollbar-thumb{background:var(--raise-3);border-radius:5px}
 
-/* ---------------- 右侧批注栏：批阅 + 关键点 ---------------- */
+/* ---------------- 右侧批注栏 ----------------
+   只放批注。解析产物在主界面编排台的「产物」页，不再在这里开第二套侧栏 ——
+   同一个位置两套界面，配色与交互都会各说各话。 */
 #rnotes{
-  flex:0 0 clamp(190px, 20vw, 306px); overflow:auto; padding:18px 16px 24px;
-  border-left:1px solid rgba(255,255,255,.07);
-  background:linear-gradient(180deg,#11141A,#0C0E13);
+  flex:0 0 clamp(190px, 20vw, 306px); min-height:0; overflow:auto; padding:18px 16px 24px;
+  border-left:1px solid var(--line);
+  background:var(--surface-2);
+  color:var(--txt);
   scrollbar-width:thin;
 }
 @media(max-width: 900px){
   #rbody{display:grid;grid-template-columns:104px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
-  #rnotes{grid-column:1/-1;width:auto;max-height:135px;padding:10px 16px;border-left:0;border-top:1px solid var(--line2)}
+  #rnotes{grid-column:1/-1;width:auto;max-height:135px;padding:10px 16px;border-left:0;border-top:1px solid var(--line)}
 }
 #vignette,#grain,#beam,#pool{transition:opacity .45s ease}
 
@@ -917,12 +994,12 @@ body:has(#fxPanel.on) #scLayer{display:none}
    ============================================================ */
 body.stage-idle #hud,
 body.stage-idle #caption,
-body.stage-idle footer,
+body.stage-idle #stagebar,
 body.stage-idle #gauge,
 body.stage-idle #hint,
 body.stage-idle #cue,
 body.stage-idle #fxPanel,
-body.stage-idle header button{display:none}
+body.stage-idle #stagehead button{display:none}
 /* 空纸的呼吸：26 秒一个来回，几乎察觉不到，但它不是一张"贴图" */
 body.stage-idle #deck .pg{animation:idleBreathe 26s ease-in-out infinite}
 @keyframes idleBreathe{
@@ -937,4 +1014,4 @@ body.no-scenes #hud,
 body.no-scenes #caption,
 body.no-scenes #gauge,
 body.no-scenes #toc,
-body.no-scenes footer{display:none}
+body.no-scenes #stagebar{display:none}

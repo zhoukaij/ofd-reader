@@ -18,6 +18,10 @@ import { useAnnoStore } from '@/stores/anno'
 const props = defineProps<{
   /** 把当前选区换算成「第几段第几个字」；不在纸面上时返回 null */
   resolve: () => SelectionAnchor | null
+  /** 划词「解释」：交给右栏产物面板（只有它知道该查什么、结果放哪） */
+  explain?: (anchor: SelectionAnchor) => void
+  /** 划词「检索本文」 */
+  search?: (anchor: SelectionAnchor) => void
 }>()
 const emit = defineEmits<{ added: [p: number] }>()
 
@@ -45,7 +49,7 @@ function place(): void {
     pos.value = { left: window.innerWidth / 2, top: 120 }
     return
   }
-  const half = 214
+  const half = 243
   const left = Math.min(Math.max(r.left + r.width / 2, half + 8), window.innerWidth - half - 8)
   const above = r.top - 52
   const top = above >= 8 ? above : Math.min(r.bottom + 12, window.innerHeight - 60)
@@ -75,6 +79,19 @@ function pick(k: AnnoKind): void {
 function back(): void {
   kind.value = null
   text.value = ''
+}
+
+/**
+ * 划词动作：解释 / 检索。
+ * 这两件事都不改原文，也不落存储——所以不进「批注」那套 kind → 写一句 → 保存的流程，
+ * 点完就收起浮条，结果由右栏面板接住。
+ */
+function ask(action: 'explain' | 'search'): void {
+  const a = anchor.value
+  if (!a) return
+  if (action === 'explain') props.explain?.(a)
+  else props.search?.(a)
+  close()
 }
 
 function save(): void {
@@ -142,6 +159,10 @@ onBeforeUnmount(() => {
       <span class="ab-q" :title="anchor.quote">「{{ brief }}」</span>
       <button v-for="k in ANNO_KINDS" :key="k.kind" type="button" class="ab-k" :data-kind="k.kind"
         :title="k.tip" @click="pick(k.kind)">{{ k.label }}</button>
+      <span class="ab-sep"></span>
+      <button type="button" class="ab-go" title="查这段文字的释义（只查词典与文内定义，不编造）"
+        @click="ask('explain')">解释</button>
+      <button type="button" class="ab-go" title="在本文中检索这段文字" @click="ask('search')">检索</button>
       <button type="button" class="ab-x" aria-label="取消批注" @click="close">✕</button>
     </template>
     <template v-else>
@@ -164,7 +185,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: 428px;
+  max-width: 486px;
   padding: 6px 7px 6px 10px;
   border: 1px solid rgba(156, 108, 26, 0.32);
   border-radius: 9px;
@@ -218,6 +239,28 @@ onBeforeUnmount(() => {
 .ab-x:hover {
   color: #23252a;
   background: rgba(70, 54, 26, 0.07);
+}
+/* 解释 / 检索：与批注类别之间加一道竖线 —— 前四个是「写一条」，后两个是「查一下」，
+   混排在一起会让人以为也是批注类型。 */
+.ab-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 1px;
+  background: rgba(70, 54, 26, 0.18);
+}
+.ab-go {
+  height: 23px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #3f5f8a;
+  font: inherit;
+  cursor: pointer;
+}
+.ab-go:hover {
+  border-color: rgba(63, 95, 138, 0.32);
+  background: rgba(63, 95, 138, 0.1);
 }
 .ab-kind {
   padding: 1px 6px;

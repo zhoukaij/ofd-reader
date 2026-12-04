@@ -55,16 +55,13 @@ onBeforeUnmount(remove)
 <div id="toc"></div>
 <div id="gauge"><div class="track"></div><div class="cap">目标年</div></div>
 
-<header>
+<header id="stagehead">
   <span class="logo">阅</span>
   <div class="brand"><b>OFD 阅读器</b><span>三维沉浸式阅读</span></div>
   <div class="grow"></div>
   <button id="btnRead" title="全屏阅读（F）">▤ 阅读</button>
   <button id="btnFx" title="特效与角色预设">✦ 特效</button>
   <button id="btnPersona" title="切换决策/执行/审计画像">◈ 决策</button>
-  <button id="btnSound" title="声音（All synthesized in WebAudio）">◍ 声音</button>
-  <button id="btnCue">分镜表</button>
-  <button id="btnRestart">⟲ 重播</button>
 </header>
 
 <div id="hud">
@@ -81,7 +78,7 @@ onBeforeUnmount(remove)
   </div>
 </div>
 
-<div id="hint">空格 播放/暂停 · ← → 上一幕/下一幕 · R 重播 · C 分镜表</div>
+<div id="hint">空格 播放/暂停 · ← → 上一幕/下一幕 · F 阅读</div>
 <div id="fps"></div>
 
 <aside id="cue">
@@ -115,7 +112,7 @@ onBeforeUnmount(remove)
   </div>
 </aside>
 
-<footer>
+<footer id="stagebar">
   <button class="play" id="btnPlay" aria-label="播放" aria-pressed="false"><span class="ico">▶</span><span class="lbl">播放</span></button>
   <div id="rail"><div id="railFill"></div><div id="ticks"></div></div>
   <span class="time" id="clock">0:00 / 0:00</span>
@@ -149,6 +146,8 @@ onBeforeUnmount(remove)
   <div id="rbody">
     <div id="rcontents"></div>
     <div id="rscroll"><div id="rstack"></div></div>
+    <!-- 右栏只放批注。解析产物（要点/任务/时间轴/检索）在主界面编排台的「产物」页，
+         不在这里再开一套侧栏 —— 否则同一个位置会有两套界面。 -->
     <aside id="rnotes" aria-label="当前页批注"></aside>
   </div>
 </div>
