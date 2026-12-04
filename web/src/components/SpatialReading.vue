@@ -30,6 +30,21 @@ const emit = defineEmits<{
 }>()
 
 /* ---------------- 时限 / 责任主体：只看原文已有的字，不推断 ---------------- */
+
+/**
+ * 机构名会被正则连同前面的谓词一起吃进来：
+ *   「档案由属地分局负责维护」→ 抽出「档案由属地分局」
+ *   「由市生态环境局负责解释」→ 抽出「由市生态环境局」
+ * 机构名本身不会以「由/报/经/向」这类字开头，所以从左侧找第一个停用词，
+ * 取它之后的部分。只在除机构后缀（2 字）之外的前缀里找，避免削到名字本体。
+ */
+const ORG_LEAD = /[由报送经向至到应须请要据按从将把给让使被对的了吗]/
+function cutOrgLead(word: string): string {
+  const head = word.slice(0, Math.max(0, word.length - 2))
+  const hit = ORG_LEAD.exec(head)
+  return hit ? word.slice(hit.index + 1) : word
+}
+
 const notes = computed(() => {
   const entries = new Map<number, Field[]>()
   props.blocks.forEach((block, p) => {
@@ -40,7 +55,8 @@ const notes = computed(() => {
       if (!fields.some(field => field.value === match[0])) fields.push({ kind: 'deadline', label: '时限', value: match[0] })
     }
     for (const match of raw.matchAll(/(?:^|[。；：，])([\p{Script=Han}]{2,12}(?:局|分局|政府|办公室)|各单位)(?=负责|组织|统一|完成|应|须|每周)/gu)) {
-      if (!fields.some(field => field.value === match[1])) fields.push({ kind: 'owner', label: '主体', value: match[1] })
+      const owner = cutOrgLead(match[1])
+      if (!fields.some(field => field.value === owner)) fields.push({ kind: 'owner', label: '主体', value: owner })
     }
     if (fields.length) entries.set(p, fields)
   })
