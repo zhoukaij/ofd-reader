@@ -51,13 +51,15 @@ async function place(): Promise<void> {
   if (!t) return
   await nextTick()
   const h = box.value?.offsetHeight ?? 86
-  /* 默认贴纸页右缘；右边放不下就翻到纸的左缘。
-     两边都放不下（窄屏）时夹在视口里 —— 宁可压住一点正文，也不能被裁到屏幕外。 */
+  /* 默认贴纸页右缘；若右栏展开或右边放不下就翻到纸的左缘。
+     两边都放不下（窄屏）时夹在视口里 —— 宁可压住一点正文，也不能被右栏或屏幕外裁掉。 */
+  const panelOpen = document.body.classList.contains('panel-open')
+  const maxRight = panelOpen ? Math.max(260, window.innerWidth - 404) : window.innerWidth - 10
   const right = (t.pr ?? t.x ?? 0) + 10
   const left = (t.pl ?? 0) - W - 10
-  const at = right + W > window.innerWidth - 10 && left > 10 ? left : right
+  const at = right + W > maxRight && left > 10 ? left : right
   pos.value = {
-    left: Math.max(10, Math.min(at, window.innerWidth - W - 10)),
+    left: Math.max(10, Math.min(at, maxRight - W)),
     top: Math.max(54, Math.min(t.y - 6, window.innerHeight - h - 12)),
   }
 }
@@ -103,7 +105,9 @@ onBeforeUnmount(() => window.removeEventListener('xiyue:tip', onTip as EventList
 <style scoped>
 .note-tip {
   position: fixed;
-  z-index: 95;
+  z-index: 2400;
+  max-height: 58vh;
+  overflow-y: auto;
   padding: 9px 11px 10px;
   border: 1px solid rgba(156, 108, 26, 0.3);
   border-radius: 8px;
@@ -170,9 +174,6 @@ onBeforeUnmount(() => window.removeEventListener('xiyue:tip', onTip as EventList
   color: #7b7f87;
   font-size: 10.5px;
   line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  word-break: break-word;
 }
 </style>

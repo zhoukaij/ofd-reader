@@ -11,9 +11,46 @@ import { useUi } from '@/stores/ui'
 const s = useSession()
 const ui = useUi()
 
-const view = ref<'json' | 'table' | 'def'>('json')
+const view = ref<'summary' | 'json' | 'def'>('summary')
 const draft = ref('')
 const dirty = ref(false)
+
+const FIELD_LABELS: Record<string, string> = {
+  docType: '公文文种',
+  theme: '核心主题',
+  purpose: '发文目的',
+  tone: '行文语气',
+  audience: '面向受众',
+  paragraphs: '段落数量',
+  chars: '总字数',
+  title: '公文标题',
+  count: '数量',
+  sceneCount: '幕数',
+  totalMs: '总时长(ms)',
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  idle: '待执行',
+  running: '执行中…',
+  done: '已完成',
+  edited: '已微调',
+  error: '失败',
+}
+
+const scalarEntries = computed(() => {
+  if (!isRecord(art.value)) return []
+  return Object.entries(art.value)
+    .filter(([, v]) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+    .filter(([k]) => k !== 'xml')
+    .map(([k, v]) => ({ key: FIELD_LABELS[k] || k, val: String(v) }))
+})
+
+const arrayEntries = computed(() => {
+  if (!isRecord(art.value)) return []
+  return Object.entries(art.value)
+    .filter(([k, v]) => k !== 'scenes' && Array.isArray(v) && v.length > 0)
+    .map(([k, v]) => ({ key: k, items: v as unknown[] }))
+})
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -95,9 +132,11 @@ async function save(): Promise<void> {
       </div>
       <div class="meta">
         <div>
-          状态 <b>{{ state?.status ?? '未跑' }}</b>
+          状态 <b>{{ STATUS_LABELS[state?.status ?? 'idle'] || state?.status || '待执行' }}</b>
         </div>
-        <div v-if="state?.latencyMs">耗时 <b>{{ state.latencyMs }}ms</b></div>
+        <div v-if="state?.latencyMs">
+          耗时 <b>{{ state.latencyMs > 1000 ? (state.latencyMs / 1000).toFixed(1) + 's' : state.latencyMs + 'ms' }}</b>
+        </div>
         <div v-if="state?.model">{{ state.model }}</div>
       </div>
     </div>
@@ -105,67 +144,96 @@ async function save(): Promise<void> {
     <div v-if="state?.error" class="errbox">{{ state.error }}</div>
 
     <div class="tabs">
-      <button class="tab" :class="{ on: view === 'json' }" @click="view = 'json'">产物 JSON</button>
-      <button class="tab" :class="{ on: view === 'table' }" :disabled="!scenes.length" @click="view = 'table'">
-        场景表 <span v-if="scenes.length">{{ scenes.length }}</span>
+      <button class="tab" :class="{ on: view === 'summary' }" @click="view = 'summary'">
+        结构概览 <span v-if="scenes.length">{{ scenes.length }} 幕</span>
       </button>
-      <button class="tab" :class="{ on: view === 'def' }" @click="view = 'def'">步骤定义</button>
+      <button class="tab" :class="{ on: view === 'json' }" @click="view = 'json'">JSON 源码</button>
+      <button class="tab" :class="{ on: view === 'def' }" @click="view = 'def'">步骤配置</button>
     </div>
 
     <div class="artwrap">
-      <template v-if="view === 'json'">
+      <template v-if="view === 'summary'">
+        <div v-if="art === undefined" class="empty-stage">
+          <p>当前步骤尚未执行</p>
+          <button class="btn primary" :disabled="s.busy || !s.sel" @click="runThis(false)">▶ 执行本步</button>
+        </div>
+
+        <div v-else class="overview">
+          <div v-if="scalarEntries.length" class="kv-grid">
+            <div v-for="item in scalarEntries" :key="item.key" class="kv-card">
+              <span>{{ item.key }}</span>
+              <b>{{ item.val }}</b>
+            </div>
+          </div>
+
+          <div v-if="scenes.length" class="grid">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>技能</th>
+                  <th>标签</th>
+                  <th>落点</th>
+                  <th>字幕</th>
+                  <th>时长</th>
+                  <th>理由</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(sc, i) in scenes" :key="i">
+                  <td class="ix">{{ i + 1 }}</td>
+                  <td class="sk">{{ cell(sc.skill ?? sc.effect) }}</td>
+                  <td>{{ cell(sc.tag) }}</td>
+                  <td class="tg">{{ cell(sc.target, 34) }}</td>
+                  <td>{{ cell(sc.text ?? sc.caption, 46) }}</td>
+                  <td class="mono">{{ cell(sc.dur) }}/{{ cell(sc.hold) }}</td>
+                  <td class="why">{{ cell(sc.why, 60) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-for="arr in arrayEntries" :key="arr.key" class="arr-box">
+            <div class="arr-hd">{{ arr.key }}（{{ arr.items.length }} 项）</div>
+            <div class="arr-list">
+              <div v-for="(it, idx) in arr.items.slice(0, 12)" :key="idx" class="arr-row">
+                <template v-if="isRecord(it)">
+                  <b v-if="it.title || it.name || it.label">{{ it.title || it.name || it.label }}</b>
+                  <span>{{ it.gist || it.quote || it.why || it.text || JSON.stringify(it) }}</span>
+                </template>
+                <span v-else>{{ String(it) }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template v-else-if="view === 'json'">
         <textarea
           v-model="draft"
           class="art"
           spellcheck="false"
-          :placeholder="art === undefined ? '这一步还没有产物，点下方「运行本步」' : ''"
+          :placeholder="art === undefined ? '这一步还没有产物，点下方「执行本步」' : ''"
         />
       </template>
 
-      <div v-else-if="view === 'table'" class="grid">
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>技能</th>
-              <th>标签</th>
-              <th>落点</th>
-              <th>字幕</th>
-              <th>时长</th>
-              <th>理由</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(sc, i) in scenes" :key="i">
-              <td class="ix">{{ i + 1 }}</td>
-              <td class="sk">{{ cell(sc.skill ?? sc.effect) }}</td>
-              <td>{{ cell(sc.tag) }}</td>
-              <td class="tg">{{ cell(sc.target, 34) }}</td>
-              <td>{{ cell(sc.text ?? sc.caption, 46) }}</td>
-              <td class="mono">{{ cell(sc.dur) }}/{{ cell(sc.hold) }}</td>
-              <td class="why">{{ cell(sc.why, 60) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
       <div v-else class="def">
         <div class="dl">
-          <span>id</span><code>{{ stage?.id }}</code> <span>类型</span><code>{{ stage?.kind }}</code>
+          <span>标识</span><code>{{ stage?.id }}</code> <span>类型</span><code>{{ stage?.kind === 'code' ? '本地规则' : '语义模型' }}</code>
         </div>
-        <pre>{{ stage?.prompt || '（这一步是代码步骤，没有提示词）' }}</pre>
+        <pre>{{ stage?.prompt || '（当前步骤由本地规则直接执行）' }}</pre>
       </div>
     </div>
 
     <div class="acts">
-      <button class="btn primary" :disabled="s.busy || !s.sel" @click="runThis(false)">运行本步</button>
-      <button class="btn" :disabled="s.busy || !s.sel" @click="runThis(true)">强制重跑</button>
-      <button class="btn teal" :disabled="s.busy || !s.sel" @click="runRest">跑完后续</button>
+      <button class="btn primary" :disabled="s.busy || !s.sel" @click="runThis(false)">执行本步</button>
+      <button class="btn" :disabled="s.busy || !s.sel" @click="runThis(true)">重新执行</button>
+      <button class="btn teal" :disabled="s.busy || !s.sel" @click="runRest">▶ 连续执行后续</button>
       <button class="btn" :disabled="s.busy || !dirty" @click="save">
-        保存产物<span v-if="dirty" class="dotdirty"></span>
+        保存修改<span v-if="dirty" class="dotdirty"></span>
       </button>
       <div class="grow"></div>
-      <span class="note">{{ dirty ? '有未保存修改' : '与后端一致' }}</span>
+      <span class="note">{{ dirty ? '有未保存修改' : '数据已同步' }}</span>
     </div>
   </section>
 </template>
@@ -384,5 +452,85 @@ tr:hover td {
   border-radius: 50%;
   background: var(--gold);
   margin-left: 2px;
+}
+.empty-stage {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--sunken);
+  color: var(--sub);
+  font-size: 12.5px;
+}
+.overview {
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 4px;
+}
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+}
+.kv-card {
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.kv-card span {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.kv-card b {
+  font-size: 12.5px;
+  color: var(--txt);
+  font-weight: 600;
+  word-break: break-word;
+}
+.arr-box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.arr-hd {
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sub);
+  background: var(--sunken);
+  border-bottom: 1px solid var(--line);
+}
+.arr-list {
+  display: flex;
+  flex-direction: column;
+}
+.arr-row {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--txt);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.arr-row:last-child {
+  border-bottom: none;
+}
+.arr-row b {
+  font-size: 11.5px;
+  color: var(--gold);
 }
 </style>

@@ -3820,7 +3820,8 @@ export function focusReadingSpan(p, start, len, quote) {
   const span = chars.slice(at, at + (len || 1));
   span.forEach(el => el.classList.add('reading-focus'));
   const first = span[0];
-  if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  // 仅在全屏阅读器内滚动；演示舞台的书页位置固定，不能 scrollIntoView 否则会把书页顶到顶栏下方遮挡
+  if (S.readerOpen && first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
 /**

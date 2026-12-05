@@ -37,6 +37,22 @@ function dotClass(st?: StageState): string {
   return v === 'done' || v === 'edited' || v === 'error' || v === 'running' ? v : 'idle'
 }
 
+function statusLabel(st?: StageState): string {
+  const v = st?.status ?? 'idle'
+  if (v === 'done') return '已完成'
+  if (v === 'edited') return '已微调'
+  if (v === 'running') return '执行中…'
+  if (v === 'error') return '失败'
+  return '待执行'
+}
+
+function kindLabel(k: string): string {
+  return k === 'code' ? '规则' : '模型'
+}
+
+const doneCount = computed(() => rows.value.filter((r) => r.state?.status === 'done' || r.state?.status === 'edited').length)
+const progressPct = computed(() => (rows.value.length ? Math.round((doneCount.value / rows.value.length) * 100) : 0))
+
 function ms(st?: StageState): string {
   if (!st?.latencyMs) return ''
   return st.latencyMs > 1000 ? (st.latencyMs / 1000).toFixed(1) + 's' : st.latencyMs + 'ms'
@@ -46,9 +62,10 @@ function ms(st?: StageState): string {
 <template>
   <aside class="side">
     <div class="hd">
-      <h2>编排步骤</h2>
-      <span class="n">{{ rows.filter((r) => r.state?.status === 'done').length }}/{{ rows.length }}</span>
+      <h2>编排流程</h2>
+      <span class="n">{{ doneCount }}/{{ rows.length }}</span>
     </div>
+    <div class="prog"><i :style="{ width: progressPct + '%' }"></i></div>
 
     <nav class="flow">
       <template v-for="(r, i) in rows" :key="'c' + r.id">
@@ -75,10 +92,10 @@ function ms(st?: StageState): string {
           <span class="idx">{{ String(r.idx + 1).padStart(2, '0') }}</span>
           <i class="dot" :class="dotClass(r.state)"></i>
           <span class="nm">{{ r.name }}</span>
-          <span class="kind" :class="r.kind">{{ r.kind }}</span>
+          <span class="kind" :class="r.kind">{{ kindLabel(r.kind) }}</span>
         </span>
         <span class="l2">
-          <span>{{ r.state?.status ?? '未跑' }}</span>
+          <span>{{ statusLabel(r.state) }}</span>
           <span v-if="ms(r.state)">· {{ ms(r.state) }}</span>
           <span v-if="r.state?.model">· {{ r.state.model }}</span>
         </span>
@@ -116,6 +133,19 @@ function ms(st?: StageState): string {
 .hd .n {
   font: 9.5px/1 var(--mono);
   color: var(--dim);
+}
+.prog {
+  height: 3px;
+  margin: 0 12px 6px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+.prog i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  transition: width 0.25s ease;
 }
 
 .flow {

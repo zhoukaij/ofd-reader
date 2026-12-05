@@ -6,6 +6,7 @@ import SpatialReading, { type ReadingSheet } from '@/components/SpatialReading.v
 import ReadingTools from '@/components/ReadingTools.vue'
 import NoteTip from '@/components/NoteTip.vue'
 import AnnoBar from '@/components/AnnoBar.vue'
+import ContextMenu from '@/components/ContextMenu.vue'
 import Panel from '@/panel/Panel.vue'
 import { useDocStore, type Scene } from '@/stores/doc'
 import { blockText } from '@/lib/gongwen'
@@ -183,6 +184,10 @@ function onExplainSelection(a: SelectionAnchor): void {
 
 function onSearchSelection(a: SelectionAnchor): void {
   window.dispatchEvent(new CustomEvent('xiyue:search', { detail: { quote: a.quote, p: a.p, start: a.start } }))
+}
+
+function onAskSelection(a: SelectionAnchor): void {
+  window.dispatchEvent(new CustomEvent('xiyue:ask', { detail: { quote: a.quote, p: a.p, start: a.start } }))
 }
 
 /** 引擎钉住 / 放开某一段时回传，右栏批注据此只展开当前段 */
@@ -377,6 +382,7 @@ onBeforeUnmount(() => {
   <SpatialReading v-if="docStore.hasDoc" :blocks="docStore.blocks" :layout="docStore.doc?.blocks"
     :paper="readingSheet" :focus="focusedP" :focus-range="focusedRange" @mark="markReadingText" @locate="locateParagraph" />
   <AnnoBar :resolve="resolveSelection" :explain="onExplainSelection" :search="onSearchSelection" @added="onAnnoAdded" />
+  <ContextMenu :resolve="resolveSelection" :explain="onExplainSelection" :search="onSearchSelection" :ask="onAskSelection" @added="onAnnoAdded" />
   <!-- 阅读器里的就地工具：划词解释、文内查找。产物面板不在这一层，
        所以这两个动作的结果也在这一层就地给，不跳回右栏。 -->
   <ReadingTools />

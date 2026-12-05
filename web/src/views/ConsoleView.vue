@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useSession } from '@/stores/session'
 import DocLauncher from '@/components/console/DocLauncher.vue'
+import ArtifactsAdmin from '@/components/console/ArtifactsAdmin.vue'
 import StepList from '@/components/console/StepList.vue'
 import ArtifactPanel from '@/components/console/ArtifactPanel.vue'
 import RevisionPanel from '@/components/console/RevisionPanel.vue'
@@ -14,6 +15,7 @@ import RevisionPanel from '@/components/console/RevisionPanel.vue'
 defineOptions({ name: 'ConsoleView' })
 
 const s = useSession()
+const showArtifactsAdmin = ref(false)
 onMounted(() => {
   void s.boot()
 })
@@ -21,7 +23,8 @@ onMounted(() => {
 
 <template>
   <div id="consoleRoot" class="console">
-    <DocLauncher />
+    <DocLauncher @toggle-artifacts-admin="showArtifactsAdmin = !showArtifactsAdmin" />
+    <ArtifactsAdmin v-if="showArtifactsAdmin" @close="showArtifactsAdmin = false" />
 
     <div class="body">
       <StepList />

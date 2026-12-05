@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import config, prompt_store
 from .artifacts import build_artifacts, explain_term, search_document
+from .artifacts import config as artifacts_config
 from .pipeline import jobs, revisions, spec
 from .llm.presets import list_presets
 from .skills.capabilities import Capabilities
@@ -339,6 +340,35 @@ def scenes_xml(payload: CommandIn) -> dict:
 
 class PromptUpdate(BaseModel):
     content: str = Field(description="提示词全文")
+
+
+@app.get("/api/admin/artifacts", summary="管理页：读取产物层管控配置")
+def admin_artifacts_get() -> dict:
+    return {
+        "ok": True,
+        "config": artifacts_config.load_artifacts_config(),
+        "labels": artifacts_config.MODULE_LABELS,
+    }
+
+
+@app.put("/api/admin/artifacts", summary="管理页：保存产物层管控配置（立即生效，无需重启）")
+def admin_artifacts_save(payload: dict) -> dict:
+    cfg = artifacts_config.save_artifacts_config(payload)
+    return {
+        "ok": True,
+        "config": cfg,
+        "labels": artifacts_config.MODULE_LABELS,
+    }
+
+
+@app.post("/api/admin/artifacts/reset", summary="管理页：恢复产物层默认配置")
+def admin_artifacts_reset() -> dict:
+    cfg = artifacts_config.reset_artifacts_config()
+    return {
+        "ok": True,
+        "config": cfg,
+        "labels": artifacts_config.MODULE_LABELS,
+    }
 
 
 @app.get("/api/admin/prompts", summary="管理页：列出全部可编辑提示词")

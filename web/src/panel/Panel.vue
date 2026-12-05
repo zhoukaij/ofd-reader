@@ -48,7 +48,23 @@ watch(
   { immediate: true },
 )
 
+const onAsk = (e: Event): void => {
+  const detail = (e as CustomEvent<{ quote?: string; p?: number }>).detail
+  if (!detail?.quote) return
+  emit('update:open', true)
+  const chatBtn = document.querySelector<HTMLButtonElement>('.panes button[data-pane="chat"]')
+  chatBtn?.click()
+  window.setTimeout(() => {
+    const inp = document.getElementById('chatInput') as HTMLInputElement | null
+    if (!inp) return
+    const pLabel = typeof detail.p === 'number' ? `第${detail.p + 1}段` : ''
+    inp.value = `关于${pLabel}「${detail.quote}」：`
+    inp.focus()
+  }, 60)
+}
+
 onMounted(async () => {
+  window.addEventListener('xiyue:ask', onAsk)
   styleEl = document.createElement('style')
   styleEl.dataset.panel = '1'
   styleEl.textContent = panelCss
@@ -71,6 +87,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  window.removeEventListener('xiyue:ask', onAsk)
   engine?.stopPanel()
   engine = null
   document.body.classList.remove('panel-open')

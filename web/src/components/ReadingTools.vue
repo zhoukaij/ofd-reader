@@ -39,13 +39,14 @@ function placeAt(left: number, top: number): void {
   }
 }
 
-async function explain(word: string, rect: DOMRect | null): Promise<void> {
+async function explain(word: string, rect: DOMRect | null, p?: number): Promise<void> {
   const term = word.trim()
   if (!term) return
   placeAt(rect ? rect.left : window.innerWidth / 2 - GLOSS_W / 2, rect ? rect.bottom + 10 : 110)
   gloss.value = { ok: false, term: term.slice(0, 40), gloss: '', source: 'none', note: '查询中…' }
+  const ctx = typeof p === 'number' ? (paragraphs.value[p]?.t ?? term) : term
   try {
-    gloss.value = await api.reader.gloss(paragraphs.value, term.slice(0, 40), term)
+    gloss.value = await api.reader.gloss(paragraphs.value, term.slice(0, 40), ctx)
   } catch (e) {
     gloss.value = { ok: false, term, gloss: '', source: 'none', note: (e as Error).message }
   }
@@ -94,10 +95,10 @@ function closeFind(): void {
 /* ---------------- 事件接线 ---------------- */
 
 const onExplain = (e: Event): void => {
-  const d = (e as CustomEvent<{ quote?: string }>).detail
+  const d = (e as CustomEvent<{ quote?: string; p?: number }>).detail
   const sel = window.getSelection()
   const rect = sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null
-  if (d?.quote) void explain(d.quote, rect && rect.width ? rect : null)
+  if (d?.quote) void explain(d.quote, rect && rect.width ? rect : null, d.p)
 }
 
 const onSearch = (e: Event): void => {
@@ -145,24 +146,25 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="#reader">
+  <Teleport to="body">
     <!-- 释义卡：贴着刚才选中的那句话，不抢正文 -->
     <div v-if="gloss" class="rt-gloss" role="dialog" aria-label="词语解释"
-      :style="{ left: glossPos.left + 'px', top: glossPos.top + 'px', width: GLOSS_W + 'px' }">
+      :style="{ left: glossPos.left + 'px', top: glossPos.top + 'px', width: GLOSS_W + 'px', zIndex: 2500 }">
       <header>
         <b>{{ gloss.term }}</b>
         <span class="src" :data-src="gloss.source">
-          {{ gloss.source === 'defined' ? '文内定义' : gloss.source === 'glossary' ? '词典释义' : '未收录' }}
+          {{ gloss.source === 'defined' ? '原文定义' : gloss.source === 'glossary' ? '词典' : gloss.source === 'llm' ? '语境释义' : '未收录' }}
         </span>
         <button type="button" aria-label="关闭解释" @click="gloss = null">✕</button>
       </header>
       <p v-if="gloss.gloss">{{ gloss.gloss }}</p>
       <p v-else class="none">{{ gloss.note }}</p>
+      <footer v-if="gloss.policySource" class="rt-policy">依据：{{ gloss.policySource }}</footer>
       <footer v-if="gloss.near?.length">相近：{{ gloss.near.join(' / ') }}</footer>
     </div>
 
     <!-- 文内查找：底部一条，↑↓ 在命中之间走，不打开右栏 -->
-    <div v-if="find" class="rt-find" role="search">
+    <div v-if="find" class="rt-find" role="search" style="z-index: 2500">
       <span class="q">「{{ find.q.length > 14 ? find.q.slice(0, 14) + '…' : find.q }}」</span>
       <span class="n">
         <template v-if="finding">查找中…</template>

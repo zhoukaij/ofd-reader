@@ -231,10 +231,64 @@ export interface SummarySection {
 }
 
 export interface DocSummary {
-  /** extractive = 原文摘句，不是模型概括 */
-  mode: 'extractive'
+  /** extractive = 原文摘句，llm = 模型概括 */
+  mode: 'extractive' | 'llm'
   abstract: { text: string; anchor: Anchor | null } | null
   sections: SummarySection[]
+}
+
+export interface DocMeta {
+  docType: string
+  docNumber: string
+  issuer: string
+  recipient: string
+  date: string
+  anchors: Record<string, Anchor>
+}
+
+export interface RiskItem {
+  id: string
+  level: 'high' | 'medium'
+  keyword: string
+  text: string
+  anchor: Anchor
+}
+
+export interface CitationItem {
+  id: string
+  title: string
+  kind: 'law' | 'docno'
+  anchor: Anchor
+}
+
+export interface ChartItem {
+  name: string
+  value: number
+  unit: string
+  raw: string
+  anchor: Anchor
+}
+
+export interface ChartSpec {
+  id: string
+  title: string
+  subtitle: string
+  kind: 'bar' | 'pie' | 'timeline'
+  items: ChartItem[]
+}
+
+export interface ArtifactsAdminConfig {
+  mode: 'auto' | 'rule' | 'llm'
+  enabled: Record<string, boolean>
+  limits: Record<string, number>
+  chartTypes: Array<'bar' | 'pie' | 'timeline'>
+  fingerprint?: string
+}
+
+export interface ArtifactsAdminResult {
+  ok: boolean
+  config: ArtifactsAdminConfig
+  labels: Record<string, string>
 }
 
 export type KeypointType = 'goal' | 'task' | 'risk' | 'deadline'
@@ -267,11 +321,16 @@ export interface TimelineNode {
   items: TimelineItem[]
 }
 
+export type NumberCategory = 'redline' | 'workload' | 'budget' | 'duration'
+
 export interface NumberPoint {
   id: string
   value: string
   unit: string
   raw: string
+  metric?: string
+  category?: NumberCategory
+  context?: string
   anchor: Anchor
 }
 
@@ -282,8 +341,9 @@ export interface TermNote {
   term: string
   gloss: string
   level: TermLevel
-  /** defined=原文自带定义 / glossary=内置词典 / manual=人工录入 */
-  source: 'defined' | 'glossary' | 'manual'
+  /** defined=原文自带定义 / glossary=政策词典 / llm=语境释义 / manual=人工录入 */
+  source: 'defined' | 'glossary' | 'llm' | 'manual'
+  policySource?: string
   anchor: Anchor
 }
 
@@ -295,6 +355,9 @@ export interface ReaderStats {
   tasks: number
   timeline: number
   numbers: number
+  charts?: number
+  risks?: number
+  citations?: number
   terms: number
   l1: number
   l2: number
@@ -303,13 +366,18 @@ export interface ReaderStats {
 export interface ReaderArtifacts {
   ok: boolean
   docId: string
+  config?: ArtifactsAdminConfig
   stats: ReaderStats
+  meta?: DocMeta
   outline: OutlineNode[]
   summary: DocSummary
   keypoints: Keypoint[]
   tasks: TaskRow[]
   timeline: TimelineNode[]
   numbers: NumberPoint[]
+  charts?: ChartSpec[]
+  risks?: RiskItem[]
+  citations?: CitationItem[]
   terms: TermNote[]
 }
 
@@ -333,7 +401,8 @@ export interface GlossResult {
   ok: boolean
   term: string
   gloss: string
-  source: 'defined' | 'glossary' | 'none'
+  source: 'defined' | 'glossary' | 'llm' | 'none'
+  policySource?: string
   level?: TermLevel
   near?: string[]
   note: string

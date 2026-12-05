@@ -81,19 +81,6 @@ function back(): void {
   text.value = ''
 }
 
-/**
- * 划词动作：解释 / 检索。
- * 这两件事都不改原文，也不落存储——所以不进「批注」那套 kind → 写一句 → 保存的流程，
- * 点完就收起浮条，结果由右栏面板接住。
- */
-function ask(action: 'explain' | 'search'): void {
-  const a = anchor.value
-  if (!a) return
-  if (action === 'explain') props.explain?.(a)
-  else props.search?.(a)
-  close()
-}
-
 function save(): void {
   const a = anchor.value
   if (!a || !kind.value) return
@@ -105,6 +92,7 @@ function save(): void {
 }
 
 function onMouseUp(e: MouseEvent): void {
+  if (e.button === 2) return
   if ((e.target as HTMLElement | null)?.closest?.('.anno-bar')) return
   window.clearTimeout(timer)
   // 等浏览器把选区定下来再读；不等会读到上一次的范围
@@ -135,8 +123,13 @@ function onKey(e: KeyboardEvent): void {
   }
 }
 
+function onContextMenu(): void {
+  if (open.value) close()
+}
+
 onMounted(() => {
   document.addEventListener('mouseup', onMouseUp)
+  document.addEventListener('contextmenu', onContextMenu)
   document.addEventListener('pointerdown', onPointerDown, true)
   window.addEventListener('scroll', onScroll, true)
   window.addEventListener('keydown', onKey, true)
@@ -145,6 +138,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.clearTimeout(timer)
   document.removeEventListener('mouseup', onMouseUp)
+  document.removeEventListener('contextmenu', onContextMenu)
   document.removeEventListener('pointerdown', onPointerDown, true)
   window.removeEventListener('scroll', onScroll, true)
   window.removeEventListener('keydown', onKey, true)
@@ -159,10 +153,6 @@ onBeforeUnmount(() => {
       <span class="ab-q" :title="anchor.quote">「{{ brief }}」</span>
       <button v-for="k in ANNO_KINDS" :key="k.kind" type="button" class="ab-k" :data-kind="k.kind"
         :title="k.tip" @click="pick(k.kind)">{{ k.label }}</button>
-      <span class="ab-sep"></span>
-      <button type="button" class="ab-go" title="查这段文字的释义（只查词典与文内定义，不编造）"
-        @click="ask('explain')">解释</button>
-      <button type="button" class="ab-go" title="在本文中检索这段文字" @click="ask('search')">检索</button>
       <button type="button" class="ab-x" aria-label="取消批注" @click="close">✕</button>
     </template>
     <template v-else>

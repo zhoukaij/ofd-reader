@@ -8,15 +8,36 @@ import { useSession } from '@/stores/session'
  * 也负责切换已有任务（任务列表来自 store，不在这里重复请求）。
  */
 const s = useSession()
+const emit = defineEmits<{ toggleArtifactsAdmin: [] }>()
 const text = ref(SAMPLE_DOC)
 const open = ref(false)
 const creating = ref(false)
+const runningAll = ref(false)
 
 async function create(): Promise<void> {
   creating.value = true
   const ok = await s.createJob(parseDoc(text.value))
   creating.value = false
   if (ok) open.value = false
+}
+
+async function runAll(): Promise<void> {
+  if (runningAll.value || s.busy) return
+  runningAll.value = true
+  try {
+    if (!s.job) {
+      const ok = await s.createJob(parseDoc(text.value))
+      if (!ok) return
+    }
+    for (const st of s.stages) {
+      const status = s.job?.stages?.[st.id]?.status
+      if (status === 'done' || status === 'edited') continue
+      const ok = await s.runStage(st.id)
+      if (!ok) break
+    }
+  } finally {
+    runningAll.value = false
+  }
 }
 
 async function pick(e: Event): Promise<void> {
@@ -42,6 +63,14 @@ async function pick(e: Event): Promise<void> {
         <b>{{ s.job.title || '未命名任务' }}</b>
         <em>{{ s.job.id }}</em>
       </span>
+      <div class="grow"></div>
+      <button class="btn primary" :disabled="runningAll || s.busy" @click="runAll">
+        {{ runningAll ? '全流程执行中…' : '▶ 一键运行全流程' }}
+      </button>
+      <button class="btn" title="配置文稿分析模块、图表展示与随文注释密度" @click="emit('toggleArtifactsAdmin')">
+        ⚙ 分析配置
+      </button>
+      <RouterLink to="/" class="btn" title="前往演示舞台查看效果">舞台演示 ↗</RouterLink>
     </div>
 
     <div v-if="open" class="box">

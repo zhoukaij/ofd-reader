@@ -68,8 +68,8 @@ function changeText(c: { path: string; before: unknown; after: unknown }): strin
 <template>
   <aside class="rev">
     <div class="hd">
-      <b>修订</b>
-      <span class="badge">{{ s.units.length }} 单元</span>
+      <b>剧本微调</b>
+      <span class="badge">{{ s.units.length }} 幕</span>
       <span class="badge">{{ s.turns.length }} 轮</span>
       <div class="grow"></div>
       <button class="btn sm" :disabled="!s.job" @click="s.refreshRevision()">刷新</button>
@@ -95,7 +95,12 @@ function changeText(c: { path: string; before: unknown; after: unknown }): strin
       <div class="compose">
         <div class="ctx">
           <span v-if="selUnit" class="pill on">{{ selUnit.ref }} · {{ selUnit.tag || selUnit.skill }}</span>
-          <span v-else class="pill">未选幕 → 将改整段产物</span>
+          <span v-else class="pill">未选单幕：将对整篇剧本进行调整</span>
+        </div>
+        <div class="qchips">
+          <button type="button" @click="message = '整体节奏更紧凑，缩短过场停顿'">节奏更紧凑</button>
+          <button type="button" @click="message = '重点突出时间节点与红线要求'">突出时限红线</button>
+          <button type="button" @click="message = '整体表现更庄重克制'">更庄重克制</button>
         </div>
         <textarea
           v-model="message"
@@ -443,5 +448,25 @@ select {
   font-size: 10.5px;
   line-height: 1.6;
   color: var(--dim);
+}
+.qchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.qchips button {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--sunken);
+  color: var(--sub);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: 0.15s;
+}
+.qchips button:hover {
+  border-color: var(--gold-line);
+  color: var(--gold);
 }
 </style>

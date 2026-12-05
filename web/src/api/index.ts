@@ -2,6 +2,8 @@ import { request } from './http'
 import type {
   AnalyzeIn,
   AnalyzeResult,
+  ArtifactsAdminConfig,
+  ArtifactsAdminResult,
   CapabilitySchema,
   ChatIn,
   ConversationResult,
@@ -35,6 +37,13 @@ export const api = {
     get: () => request<PipelineDef>('/api/pipeline'),
     put: (def: PipelineDef) => request<PipelineDef>('/api/pipeline', { method: 'PUT', body: def }),
     reset: () => request<PipelineDef>('/api/pipeline/reset', { method: 'POST' }),
+  },
+
+  adminArtifacts: {
+    get: () => request<ArtifactsAdminResult>('/api/admin/artifacts'),
+    put: (cfg: ArtifactsAdminConfig) =>
+      request<ArtifactsAdminResult>('/api/admin/artifacts', { method: 'PUT', body: cfg }),
+    reset: () => request<ArtifactsAdminResult>('/api/admin/artifacts/reset', { method: 'POST' }),
   },
 
   /**

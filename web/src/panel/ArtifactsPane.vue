@@ -14,13 +14,16 @@ import { api } from '@/api'
 import type {
   Anchor,
   KeypointType,
+  NumberCategory,
   ParagraphIn,
   ReaderArtifacts,
   SearchHit,
   TermNote,
 } from '@/api/types'
 import { blockText } from '@/lib/gongwen'
+import { exportXlsx } from '@/lib/exportExcel'
 import { useDocStore } from '@/stores/doc'
+import EChartBox from '@/components/EChartBox.vue'
 
 defineOptions({ name: 'ArtifactsPane' })
 
@@ -30,10 +33,17 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'key', label: '要点' },
   { id: 'task', label: '任务' },
   { id: 'time', label: '时间轴' },
-  { id: 'num', label: '数据' },
-  { id: 'term', label: '术语' },
+  { id: 'num', label: '指标' },
+  { id: 'term', label: '释义' },
   { id: 'search', label: '检索' },
 ]
+
+const NUM_CAT_LABEL: Record<NumberCategory, string> = {
+  redline: '约束红线',
+  workload: '规模体量',
+  duration: '时限频次',
+  budget: '经费预算',
+}
 
 const KP_LABEL: Record<KeypointType, string> = {
   goal: '目标',
@@ -83,11 +93,62 @@ async function load(): Promise<void> {
 
 /* ---------------- 定位 ---------------- */
 
-/** 点产物 = 「打开阅读器并停在这一句」。不在编排台里就地展开任何东西。 */
+/** 点产物 = 「在当前演示文稿中定位并高亮该句」（不打开全屏原文阅读器）。 */
 function locate(anchor: Anchor | null | undefined): void {
   if (!anchor) return
-  window.dispatchEvent(new CustomEvent('xiyue:open-reader', { detail: anchor }))
+  window.dispatchEvent(new CustomEvent('xiyue:locate', { detail: anchor }))
 }
+
+function exportTasksExcel(): void {
+  const list = data.value?.tasks
+  if (!list?.length) return
+  const rows: Array<Array<string | number>> = [
+    ['序号', '任务事项', '责任主体', '完成时限', '原文段落', '原文依据'],
+    ...list.map((t, idx) => [
+      idx + 1,
+      t.task,
+      t.owner || '未写明',
+      t.deadline || '未写明',
+      `第 ${t.anchor.p + 1} 段`,
+      t.anchor.quote,
+    ]),
+  ]
+  const base = (docStore.name || '公文').replace(/[\\/:*?"<>|]/g, '_')
+  exportXlsx(`${base}-任务清单.xlsx`, '任务清单', rows, [8, 44, 18, 16, 12, 46])
+}
+
+function exportNumbersExcel(): void {
+  const list = data.value?.numbers
+  if (!list?.length) return
+  const rows: Array<Array<string | number>> = [
+    ['序号', '指标名称', '数值', '单位', '类别', '原文段落', '原文语境'],
+    ...list.map((n, idx) => [
+      idx + 1,
+      n.metric || n.raw,
+      n.value,
+      n.unit,
+      n.category ? NUM_CAT_LABEL[n.category] : '量化指标',
+      `第 ${n.anchor.p + 1} 段`,
+      n.context || n.anchor.quote,
+    ]),
+  ]
+  const base = (docStore.name || '公文').replace(/[\\/:*?"<>|]/g, '_')
+  exportXlsx(`${base}-指标台账.xlsx`, '指标台账', rows, [8, 24, 12, 10, 14, 12, 52])
+}
+
+const numCat = ref<'all' | NumberCategory>('all')
+const filteredNumbers = computed(() => {
+  const list = data.value?.numbers ?? []
+  if (numCat.value === 'all') return list
+  return list.filter((n) => n.category === numCat.value)
+})
+const numCats = computed(() => {
+  const set = new Set<NumberCategory>()
+  for (const n of data.value?.numbers ?? []) {
+    if (n.category) set.add(n.category)
+  }
+  return Array.from(set)
+})
 
 /* ---------------- 时间轴 ---------------- */
 
@@ -98,9 +159,10 @@ const openNode = ref('')
 const activeTerm = ref('')
 
 function sourceLabel(src: TermNote['source']): string {
-  if (src === 'defined') return '文内定义'
-  if (src === 'manual') return '人工录入'
-  return '词典释义'
+  if (src === 'defined') return '原文定义'
+  if (src === 'llm') return '语境释义'
+  if (src === 'manual') return '人工标注'
+  return '词典'
 }
 
 /* ---------------- 检索 ---------------- */
@@ -201,13 +263,28 @@ watch(() => paragraphs.value.length, (n) => {
       <p class="art-meta">
         <span>{{ data.stats.chars }} 字</span>
         <span>{{ data.stats.paragraphs }} 段</span>
-        <i>规则抽取 · 不调模型</i>
+        <i>点按条目可定位文稿</i>
       </p>
 
       <!-- 要点 -->
       <template v-if="tab === 'key'">
+        <section v-if="data.meta && (data.meta.docType || data.meta.issuer || data.meta.date)" class="art-docmeta">
+          <button v-if="data.meta.docType" type="button" @click="locate(data.meta.anchors?.title)">
+            <em>文种</em><b>{{ data.meta.docType }}</b>
+          </button>
+          <button v-if="data.meta.docNumber" type="button" @click="locate(data.meta.anchors?.docNumber)">
+            <em>文号</em><b>{{ data.meta.docNumber }}</b>
+          </button>
+          <button v-if="data.meta.issuer" type="button" @click="locate(data.meta.anchors?.issuer)">
+            <em>发文</em><b>{{ data.meta.issuer }}</b>
+          </button>
+          <button v-if="data.meta.date" type="button" @click="locate(data.meta.anchors?.date)">
+            <em>日期</em><b>{{ data.meta.date }}</b>
+          </button>
+        </section>
+
         <section v-if="data.summary.abstract" class="art-abs">
-          <h3>摘要 <em>原文摘句</em></h3>
+          <h3>核心摘要</h3>
           <p role="button" tabindex="0" @click="locate(data.summary.abstract.anchor)"
             @keydown.enter="locate(data.summary.abstract.anchor)">{{ data.summary.abstract.text }}</p>
         </section>
@@ -227,13 +304,36 @@ watch(() => paragraphs.value.length, (n) => {
             <footer><i></i><span>{{ KP_LABEL[k.type] }}</span><em>第 {{ k.anchor.p + 1 }} 段</em></footer>
           </article>
         </section>
+
+        <section v-if="data.risks?.length" class="art-list">
+          <h3>红线与问责 <span>{{ data.risks.length }}</span></h3>
+          <article v-for="r in data.risks" :key="r.id" class="art-kp" data-t="risk"
+            role="button" tabindex="0" @click="locate(r.anchor)" @keydown.enter="locate(r.anchor)">
+            <p>{{ r.text }}</p>
+            <footer><i></i><span>{{ r.keyword }}</span><em>第 {{ r.anchor.p + 1 }} 段</em></footer>
+          </article>
+        </section>
+
+        <section v-if="data.citations?.length" class="art-list">
+          <h3>法规与依据 <span>{{ data.citations.length }}</span></h3>
+          <div class="art-cites">
+            <button v-for="c in data.citations" :key="c.id" type="button" @click="locate(c.anchor)">
+              <b>{{ c.kind === 'law' ? `《${c.title}》` : c.title }}</b>
+              <em>第 {{ c.anchor.p + 1 }} 段</em>
+            </button>
+          </div>
+        </section>
       </template>
 
       <!-- 任务 -->
       <template v-else-if="tab === 'task'">
         <section class="art-list">
-          <h3>任务清单 <span>{{ data.tasks.length }}</span></h3>
-          <p class="art-tip">只收「动作 + 主体 + 时限」三者至少两项的句子。</p>
+          <div class="art-hd-row">
+            <h3>任务清单 <span>{{ data.tasks.length }}</span></h3>
+            <button v-if="data.tasks.length" type="button" class="art-exp" @click="exportTasksExcel">
+              导出 Excel
+            </button>
+          </div>
           <article v-for="t in data.tasks" :key="t.id" class="art-task" role="button" tabindex="0"
             @click="locate(t.anchor)" @keydown.enter="locate(t.anchor)">
             <p>{{ t.task }}</p>
@@ -251,7 +351,6 @@ watch(() => paragraphs.value.length, (n) => {
       <template v-else-if="tab === 'time'">
         <section class="art-list">
           <h3>时间节点 <span>{{ data.timeline.length }}</span></h3>
-          <p class="art-tip">同一天的多处要求合并成一个节点。</p>
           <ol class="art-tl">
             <li v-for="n in data.timeline" :key="n.key" :class="{ open: openNode === n.key }">
               <button type="button" class="art-tl-h" @click="openNode = openNode === n.key ? '' : n.key">
@@ -265,34 +364,57 @@ watch(() => paragraphs.value.length, (n) => {
         </section>
       </template>
 
-      <!-- 数据 -->
+      <!-- 指标台账与图表 -->
       <template v-else-if="tab === 'num'">
+        <section v-if="data.charts?.length" class="art-list">
+          <h3>分析图表 <span>{{ data.charts.length }}</span></h3>
+          <div class="art-charts">
+            <EChartBox v-for="c in data.charts" :key="c.id" :spec="c" @pick="locate" />
+          </div>
+        </section>
         <section class="art-list">
-          <h3>关键数据 <span>{{ data.numbers.length }}</span></h3>
-          <p class="art-tip">每个数字都来自原文，点一下跳到它所在的那句话。</p>
-          <div class="art-nums">
-            <button v-for="n in data.numbers" :key="n.id" type="button" @click="locate(n.anchor)">
-              <span><b>{{ n.value }}</b><i>{{ n.unit }}</i></span>
-              <em>第 {{ n.anchor.p + 1 }} 段</em>
+          <div class="art-hd-row">
+            <h3>指标台账 <span>{{ filteredNumbers.length }}</span></h3>
+            <button v-if="data.numbers.length" type="button" class="art-exp" @click="exportNumbersExcel">
+              导出 Excel
             </button>
           </div>
+          <div v-if="numCats.length > 1" class="art-scope">
+            <button type="button" :class="{ on: numCat === 'all' }" @click="numCat = 'all'">全部</button>
+            <button v-for="c in numCats" :key="c" type="button" :class="{ on: numCat === c }" @click="numCat = c">
+              {{ NUM_CAT_LABEL[c] }}
+            </button>
+          </div>
+          <article v-for="n in filteredNumbers" :key="n.id" class="art-num-card" role="button" tabindex="0"
+            @click="locate(n.anchor)" @keydown.enter="locate(n.anchor)">
+            <div class="art-num-top">
+              <b>{{ n.metric || n.raw }}</b>
+              <span class="art-num-val">{{ n.value }}<i>{{ n.unit }}</i></span>
+            </div>
+            <p v-if="n.context" class="art-num-ctx">{{ n.context }}</p>
+            <div class="art-num-ft">
+              <span v-if="n.category" class="art-num-tag" :data-cat="n.category">{{ NUM_CAT_LABEL[n.category] }}</span>
+              <em>第 {{ n.anchor.p + 1 }} 段</em>
+            </div>
+          </article>
         </section>
       </template>
 
-      <!-- 术语 -->
+      <!-- 政策释义 -->
       <template v-else-if="tab === 'term'">
         <section class="art-list">
-          <h3>术语注释 <span>{{ data.terms.length }}</span></h3>
-          <p class="art-tip">L1 必注（机制/法定概念），L2 建议注。正文首字右上角有蓝点。</p>
+          <h3>政策与专名释义 <span>{{ data.terms.length }}</span></h3>
+          <p class="art-tip">点击词条可定位文稿标注处。</p>
           <article v-for="t in data.terms" :key="t.id" :data-term-id="t.id"
             :class="['art-term', { on: activeTerm === t.id }]" role="button" tabindex="0"
             @click="locate(t.anchor)" @keydown.enter="locate(t.anchor)">
             <header>
               <b>{{ t.term }}</b>
-              <span class="lv" :data-lv="t.level">{{ t.level }}</span>
+              <span class="lv" :data-lv="t.level">{{ t.level === 'L1' ? '政策机制' : '业务专名' }}</span>
               <span class="src">{{ sourceLabel(t.source) }}</span>
             </header>
             <p>{{ t.gloss }}</p>
+            <div v-if="t.policySource" class="art-term-src">依据：{{ t.policySource }}</div>
           </article>
         </section>
       </template>

@@ -10,6 +10,7 @@ const route = useRoute()
 const chrome = computed(() => route.meta.chrome !== false)
 
 const health = ref<'unknown' | 'ok' | 'bad'>('unknown')
+const llmLabel = ref('')
 const version = ref('')
 const theme = ref<Theme>(currentTheme())
 const flipTheme = () => { theme.value = toggleTheme() }
@@ -19,6 +20,11 @@ onMounted(async () => {
     const h = await api.health()
     health.value = h.ok ? 'ok' : 'bad'
     version.value = h.version ?? ''
+    if (h.llm?.configured) {
+      llmLabel.value = `${(h.llm.provider || 'llm').toUpperCase()} · ${h.llm.model || '已就绪'}`
+    } else if (h.ok) {
+      llmLabel.value = '离线规则模式'
+    }
   } catch {
     health.value = 'bad'
   }
@@ -48,7 +54,7 @@ onMounted(async () => {
         </button>
         <span class="status" :class="health">
           <i class="dot"></i>
-          {{ health === 'ok' ? '后台已连接' : health === 'bad' ? '后台未连接' : '连接中' }}
+          {{ health === 'ok' ? (llmLabel || '后台已连接') : health === 'bad' ? '后台未连接' : '连接中' }}
         </span>
         <span v-if="version" class="ver">{{ version }}</span>
       </div>

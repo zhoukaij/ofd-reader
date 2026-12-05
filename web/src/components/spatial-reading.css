@@ -27,7 +27,7 @@
 }
 .page-annotations {
   position: absolute; top: 0; bottom: 0; left: 100%; z-index: 20;
-  width: clamp(136px, 11vw, 157px); pointer-events: none;
+  width: clamp(148px, 12.5vw, 186px); pointer-events: none;
   --annot-line: color-mix(in srgb, var(--gold) 72%, transparent);
 }
 .annotation-links { position: absolute; inset: 0; width: 25px; height: 100%; overflow: visible; }
@@ -50,6 +50,7 @@
 .annotation-card {
   position: absolute; left: 24px; right: 0; padding: 5px 6px;
   font: 11px/18px var(--ui);
+  overflow: hidden;
   box-shadow: 0 9px 18px #0007, inset 0 1px 0 #ffffff14;
   transform-origin: left center;
   animation: card-in .42s var(--delay) cubic-bezier(.2,.8,.2,1) both;
@@ -61,7 +62,12 @@
 [data-kind=owner] dt { color: var(--teal); }
 [data-kind=risk] dt { color: var(--red); }
 [data-kind=note] dt { color: var(--ink); }
-.annotation-card dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.annotation-card dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* 手动批注行：行尾一个删除键。行本身是两列网格，删除键用绝对定位，
    不占一格 —— 多一列会把 dd 挤成半行，多一行会把卡片撑出计算好的高度。
