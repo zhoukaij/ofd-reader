@@ -78,6 +78,7 @@ const focusedRange = ref<number[] | null>(null)
 let engine: Engine | null = null
 let timer: number | null = null
 let pendingRead = false
+let pendingTerms: unknown[] | null = null
 
 function waitDoc(m: Engine, timeout = 20_000): Promise<boolean> {
   return new Promise((resolve) => {
@@ -210,7 +211,9 @@ const onLocateAnchor = (e: Event): void => {
 }
 
 const onTerms = (e: Event): void => {
-  engine?.markTerms((e as CustomEvent<unknown[]>).detail ?? [])
+  const list = (e as CustomEvent<unknown[]>).detail ?? []
+  pendingTerms = list
+  engine?.markTerms(list)
 }
 
 /* 编排台「产物」页点条目 → 打开阅读器并停在那一句。
@@ -297,7 +300,8 @@ onMounted(async () => {
   window.addEventListener('xiyue:open-reader', onOpenReaderAt)
   window.addEventListener('xiyue:terms', onTerms)
   window.addEventListener('keydown', onKey)
-  await start()
+  const m = await start()
+  if (pendingTerms) m.markTerms(pendingTerms)
   if (pendingRead) {
     pendingRead = false
     await enterRead()

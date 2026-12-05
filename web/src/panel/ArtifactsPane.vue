@@ -99,8 +99,10 @@ function applyResult(sig: string, res: ReaderArtifacts): void {
   loadedSig = sig
   data.value = res
   /* 术语角标由舞台引擎画：只有它知道每个字现在排在哪一页、哪个坐标。
-     不打开阅读器也先存着 —— 引擎会留到纸面建好再补画。 */
-  window.dispatchEvent(new CustomEvent('xiyue:terms', { detail: res.terms }))
+     放进 nextTick 确保父级 StageView 已注册 xiyue:terms 监听（缓存命中时同步执行会早于父级 onMounted）。 */
+  void nextTick(() => {
+    window.dispatchEvent(new CustomEvent('xiyue:terms', { detail: res.terms }))
+  })
   if (!openNode.value && res.timeline.length) openNode.value = res.timeline[0].key
 }
 
