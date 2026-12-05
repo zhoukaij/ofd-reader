@@ -3723,7 +3723,7 @@ function bindReadingHover() {
       const mark = sheet.querySelector('.ch.has-badge[data-term="' + CSS.escape(key) + '"]');
       if (t) {
         __hotEl = mark;
-        detail = { type: 'term', term: t.term, gloss: t.gloss, source: t.source, level: t.level };
+        detail = { type: 'term', term: t.term, gloss: t.gloss, source: t.source, level: t.level, policySource: t.policySource || '' };
       }
     }
     if (!detail) return;

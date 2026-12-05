@@ -14,6 +14,7 @@ import type {
   JobSummary,
   ParagraphIn,
   PipelineDef,
+  PolicyDetail,
   ReaderArtifacts,
   RevisionResult,
   SearchResult,
@@ -71,6 +72,13 @@ export const api = {
         method: 'POST',
         body: { paragraphs, term, context },
         timeout: 15_000,
+      }),
+
+    policy: (paragraphs: ParagraphIn[], term: string, policySource = '') =>
+      request<PolicyDetail>('/api/reader/policy', {
+        method: 'POST',
+        body: { paragraphs, term, policySource },
+        timeout: 20_000,
       }),
   },
 

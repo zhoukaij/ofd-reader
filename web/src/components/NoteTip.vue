@@ -25,6 +25,7 @@ interface TipDetail {
   term?: string
   gloss?: string
   source?: string
+  policySource?: string
   /** 纸页左右缘的视口坐标：卡片贴在纸外，不压正文 */
   pr?: number
   pl?: number
@@ -41,8 +42,9 @@ const KIND_LABEL: Record<string, string> = {
   note: '备注',
 }
 
-const W = 238
+const W = 250
 const tip = ref<TipDetail | null>(null)
+const tipKey = ref(0)
 const box = ref<HTMLElement | null>(null)
 const pos = ref({ left: 0, top: 0 })
 
@@ -71,6 +73,7 @@ function onTip(e: Event): void {
     return
   }
   tip.value = d
+  tipKey.value += 1
   void place()
 }
 
@@ -79,7 +82,7 @@ onBeforeUnmount(() => window.removeEventListener('xiyue:tip', onTip as EventList
 </script>
 
 <template>
-  <div v-if="tip" ref="box" class="note-tip" :data-type="tip.type"
+  <div v-if="tip" :key="tipKey" ref="box" class="note-tip" :data-type="tip.type" :data-kind="tip.kind || 'term'"
     :style="{ left: pos.left + 'px', top: pos.top + 'px', width: W + 'px' }" role="note">
     <template v-if="tip.type === 'anno'">
       <header>
@@ -94,10 +97,11 @@ onBeforeUnmount(() => window.removeEventListener('xiyue:tip', onTip as EventList
     <template v-else>
       <header>
         <b class="nt-chip" data-kind="term">{{ tip.term }}</b>
-        <span class="nt-hint">{{ tip.source === 'defined' ? '文内定义' : '词典释义' }}</span>
+        <span class="nt-hint">{{ tip.source === 'defined' ? '原文定义' : tip.source === 'llm' ? '语境释义' : '政策词典' }}</span>
       </header>
       <p class="nt-body">{{ tip.gloss }}</p>
-      <p class="nt-quote">点一下可以钉住这张卡</p>
+      <p v-if="tip.policySource" class="nt-policy">依据：{{ tip.policySource }}</p>
+      <p v-else class="nt-quote">点击文稿角标可固定查看</p>
     </template>
   </div>
 </template>
@@ -108,17 +112,113 @@ onBeforeUnmount(() => window.removeEventListener('xiyue:tip', onTip as EventList
   z-index: 2400;
   max-height: 58vh;
   overflow-y: auto;
-  padding: 9px 11px 10px;
-  border: 1px solid rgba(156, 108, 26, 0.3);
-  border-radius: 8px;
-  background: #fbf8f0;
-  color: #23252a;
+  overflow-x: hidden;
+  padding: 11px 13px 12px 15px;
+  border: 1px solid rgba(229, 180, 92, 0.42);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(22, 28, 42, 0.94), rgba(11, 15, 24, 0.97));
+  backdrop-filter: blur(14px);
+  color: #eef2f9;
   font: 11.5px/1.65 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  box-shadow: 0 2px 4px rgba(72, 56, 28, 0.1), 0 16px 32px -14px rgba(72, 56, 28, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+    0 8px 18px rgba(0, 0, 0, 0.35),
+    0 24px 48px -10px rgba(0, 0, 0, 0.68),
+    0 0 26px rgba(229, 180, 92, 0.16);
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  animation: tip-3d-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
   pointer-events: none;
 }
+.note-tip::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #ffd17a, #c78622);
+  box-shadow: 0 0 12px rgba(229, 180, 92, 0.75);
+}
+.note-tip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 20%, rgba(255, 255, 255, 0.18) 45%, transparent 68%);
+  transform: translateX(-110%);
+  animation: tip-shimmer 0.65s ease-out 0.08s both;
+  pointer-events: none;
+}
+.note-tip[data-kind='owner'] {
+  border-color: rgba(74, 212, 192, 0.4);
+}
+.note-tip[data-kind='owner']::before {
+  background: linear-gradient(180deg, #5ef0da, #239684);
+  box-shadow: 0 0 12px rgba(74, 212, 192, 0.7);
+}
+.note-tip[data-kind='risk'] {
+  border-color: rgba(239, 98, 86, 0.45);
+}
+.note-tip[data-kind='risk']::before {
+  background: linear-gradient(180deg, #ff7b6e, #b83327);
+  box-shadow: 0 0 12px rgba(239, 98, 86, 0.75);
+}
+.note-tip[data-kind='note']::before {
+  background: linear-gradient(180deg, #a6b2c6, #657185);
+  box-shadow: 0 0 8px rgba(166, 178, 198, 0.5);
+}
 .note-tip[data-type='term'] {
-  border-color: rgba(63, 95, 138, 0.3);
+  border-color: rgba(116, 172, 255, 0.46);
+  background: linear-gradient(145deg, rgba(18, 28, 48, 0.95), rgba(10, 16, 28, 0.98));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 8px 18px rgba(0, 0, 0, 0.35),
+    0 24px 48px -10px rgba(0, 0, 0, 0.7),
+    0 0 28px rgba(96, 160, 255, 0.22);
+}
+.note-tip[data-type='term']::before {
+  background: linear-gradient(180deg, #8ec0ff, #3b76d4);
+  box-shadow: 0 0 14px rgba(116, 172, 255, 0.8);
+}
+.nt-policy {
+  margin: 7px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(116, 172, 255, 0.12);
+  border: 1px solid rgba(116, 172, 255, 0.26);
+  color: #a8cdff;
+  font-size: 10.5px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+@keyframes tip-3d-in {
+  0% {
+    opacity: 0;
+    transform: perspective(800px) rotateX(-18deg) rotateY(22deg) translate3d(0, 14px, -36px) scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(800px) rotateX(4deg) rotateY(-5deg) translate3d(0, -3px, 14px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(800px) rotateX(2.5deg) rotateY(-3.5deg) translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes tip-shimmer {
+  to {
+    transform: translateX(120%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .note-tip {
+    animation: none;
+  }
+  .note-tip::after {
+    display: none;
+  }
 }
 .note-tip header {
   display: flex;
@@ -128,50 +228,50 @@ onBeforeUnmount(() => window.removeEventListener('xiyue:tip', onTip as EventList
 }
 .nt-chip {
   padding: 0 6px;
-  height: 17px;
-  line-height: 17px;
+  height: 18px;
+  line-height: 18px;
   border-radius: 4px;
-  background: rgba(156, 108, 26, 0.13);
-  color: #8a5f14;
+  background: rgba(229, 180, 92, 0.18);
+  color: #ffd584;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
 }
 .nt-chip[data-kind='owner'] {
-  background: rgba(35, 127, 114, 0.13);
-  color: #1c6b60;
+  background: rgba(74, 212, 192, 0.18);
+  color: #7df2df;
 }
 .nt-chip[data-kind='risk'] {
-  background: rgba(174, 53, 44, 0.13);
-  color: #99302a;
+  background: rgba(239, 98, 86, 0.2);
+  color: #ff9c92;
 }
 .nt-chip[data-kind='note'] {
-  background: rgba(91, 100, 114, 0.14);
-  color: #4d5561;
+  background: rgba(166, 178, 198, 0.18);
+  color: #d2dbe8;
 }
 .nt-chip[data-kind='term'] {
-  background: rgba(63, 95, 138, 0.12);
-  color: #35547c;
+  background: rgba(116, 172, 255, 0.2);
+  color: #9ec8ff;
   letter-spacing: 0.02em;
 }
 .nt-hint {
   font-size: 9.5px;
   letter-spacing: 0.08em;
-  color: #9a927f;
+  color: #94a2b8;
 }
 .nt-body {
   margin: 0;
-  color: #2c2f35;
+  color: #eef2f9;
   word-break: break-word;
 }
 .nt-body.none {
-  color: #8a8d94;
+  color: #8b98ae;
 }
 .nt-quote {
-  margin: 5px 0 0;
+  margin: 6px 0 0;
   padding-top: 5px;
-  border-top: 1px dashed rgba(70, 54, 26, 0.16);
-  color: #7b7f87;
+  border-top: 1px dashed rgba(255, 255, 255, 0.14);
+  color: #9aa8bf;
   font-size: 10.5px;
   line-height: 1.5;
   word-break: break-word;

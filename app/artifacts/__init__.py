@@ -9,6 +9,7 @@ from .reader import (
     build_terms,
     build_timeline,
     explain_term,
+    get_policy_detail,
     search_document,
 )
 
@@ -22,5 +23,6 @@ __all__ = [
     "build_terms",
     "build_timeline",
     "explain_term",
+    "get_policy_detail",
     "search_document",
 ]

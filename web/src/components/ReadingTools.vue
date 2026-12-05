@@ -25,7 +25,35 @@ const paragraphs = computed<ParagraphIn[]>(() =>
 
 const gloss = ref<GlossResult | null>(null)
 const glossPos = ref({ left: 0, top: 0 })
-const GLOSS_W = 302
+const glossTilt = ref({ rx: 0, ry: 0, gx: 50, gy: 20 })
+const GLOSS_W = 312
+
+function onGlossMove(e: MouseEvent): void {
+  const el = e.currentTarget as HTMLElement | null
+  if (!el) return
+  const r = el.getBoundingClientRect()
+  const nx = (e.clientX - r.left) / Math.max(1, r.width)
+  const ny = (e.clientY - r.top) / Math.max(1, r.height)
+  glossTilt.value = {
+    rx: Number(((0.5 - ny) * 8).toFixed(2)),
+    ry: Number(((nx - 0.5) * 10).toFixed(2)),
+    gx: Math.round(nx * 100),
+    gy: Math.round(ny * 100),
+  }
+}
+
+function onGlossLeave(): void {
+  glossTilt.value = { rx: 0, ry: 0, gx: 50, gy: 20 }
+}
+
+function openPolicySource(): void {
+  if (!gloss.value) return
+  window.dispatchEvent(
+    new CustomEvent('xiyue:policy', {
+      detail: { term: gloss.value.term, policySource: gloss.value.policySource || '' },
+    }),
+  )
+}
 
 function placeAt(left: number, top: number): void {
   /* 左边是目录栏：释义卡压上去会把章节名盖住，而且看起来像"卡在缝里"。
@@ -147,9 +175,20 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <!-- 释义卡：贴着刚才选中的那句话，不抢正文 -->
+    <!-- 释义卡：贴着刚才选中的那句话，3D 悬浮 + 随指针微倾 -->
     <div v-if="gloss" class="rt-gloss" role="dialog" aria-label="词语解释"
-      :style="{ left: glossPos.left + 'px', top: glossPos.top + 'px', width: GLOSS_W + 'px', zIndex: 2500 }">
+      :style="{
+        left: glossPos.left + 'px',
+        top: glossPos.top + 'px',
+        width: GLOSS_W + 'px',
+        zIndex: 2500,
+        '--rx': glossTilt.rx + 'deg',
+        '--ry': glossTilt.ry + 'deg',
+        '--gx': glossTilt.gx + '%',
+        '--gy': glossTilt.gy + '%',
+      }"
+      @mousemove="onGlossMove"
+      @mouseleave="onGlossLeave">
       <header>
         <b>{{ gloss.term }}</b>
         <span class="src" :data-src="gloss.source">
@@ -159,7 +198,10 @@ onBeforeUnmount(() => {
       </header>
       <p v-if="gloss.gloss">{{ gloss.gloss }}</p>
       <p v-else class="none">{{ gloss.note }}</p>
-      <footer v-if="gloss.policySource" class="rt-policy">依据：{{ gloss.policySource }}</footer>
+      <div v-if="gloss.policySource || gloss.ok" class="rt-policy">
+        <span>依据：{{ gloss.policySource || '结合当前公文语境' }}</span>
+        <button type="button" class="rt-pol-btn" @click="openPolicySource">查看原文件 ↗</button>
+      </div>
       <footer v-if="gloss.near?.length">相近：{{ gloss.near.join(' / ') }}</footer>
     </div>
 
@@ -181,15 +223,87 @@ onBeforeUnmount(() => {
 <style scoped>
 .rt-gloss {
   position: fixed;
-  z-index: 24;
-  padding: 10px 12px 11px;
-  border: 1px solid var(--line2);
-  border-radius: 9px;
-  background: var(--surface);
-  box-shadow: 0 10px 28px -12px rgba(72, 56, 28, 0.42);
-  color: var(--txt);
+  z-index: 2500;
+  padding: 12px 14px 13px 16px;
+  border: 1px solid rgba(116, 172, 255, 0.44);
+  border-radius: 12px;
+  background:
+    radial-gradient(200px circle at var(--gx, 50%) var(--gy, 20%), rgba(116, 172, 255, 0.22), transparent 65%),
+    linear-gradient(145deg, rgba(20, 28, 46, 0.95), rgba(10, 15, 26, 0.98));
+  backdrop-filter: blur(16px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 10px 20px rgba(0, 0, 0, 0.38),
+    0 26px 52px -12px rgba(0, 0, 0, 0.72),
+    0 0 30px rgba(96, 160, 255, 0.22);
+  color: #eef2f9;
   font-size: 12px;
   line-height: 1.75;
+  overflow: hidden;
+  transform: perspective(800px) rotateX(var(--rx, 2.5deg)) rotateY(var(--ry, -3.5deg));
+  transition: transform 0.16s ease-out, box-shadow 0.2s ease;
+  animation: gloss-3d-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rt-gloss::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #8ec0ff, #3b76d4);
+  box-shadow: 0 0 14px rgba(116, 172, 255, 0.85);
+}
+.rt-policy {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(116, 172, 255, 0.12);
+  border: 1px solid rgba(116, 172, 255, 0.26);
+  color: #a8cdff;
+  font-size: 10.5px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rt-pol-btn {
+  align-self: flex-start;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(229, 180, 92, 0.45);
+  background: rgba(229, 180, 92, 0.16);
+  color: #ffd584;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.rt-pol-btn:hover {
+  background: rgba(229, 180, 92, 0.3);
+  color: #fff;
+}
+@keyframes gloss-3d-in {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) rotateX(-14deg) rotateY(16deg) translate3d(0, 10px, -26px) scale(0.94);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(900px) rotateX(2deg) rotateY(-2deg) translate3d(0, -2px, 10px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rt-gloss {
+    animation: none;
+    transform: none;
+    transition: none;
+  }
 }
 .rt-gloss header {
   display: flex;
@@ -198,41 +312,42 @@ onBeforeUnmount(() => {
   margin-bottom: 5px;
 }
 .rt-gloss header b {
-  font-size: 12.5px;
+  font-size: 13px;
+  color: #ffffff;
   letter-spacing: 0.02em;
 }
 .rt-gloss .src {
-  font-size: 9px;
-  padding: 1px 5px;
-  border-radius: 3px;
-  color: var(--muted);
-  background: var(--raise-2);
+  font-size: 9.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #9ec8ff;
+  background: rgba(116, 172, 255, 0.18);
 }
 .rt-gloss .src[data-src='defined'] {
-  color: var(--teal);
-  background: rgba(35, 127, 114, 0.12);
+  color: #7df2df;
+  background: rgba(74, 212, 192, 0.18);
 }
 .rt-gloss header button {
   margin-left: auto;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border: 0;
   border-radius: 4px;
-  background: transparent;
-  color: var(--dim);
+  background: rgba(255, 255, 255, 0.08);
+  color: #b4c0d4;
   font-size: 10px;
   cursor: pointer;
 }
 .rt-gloss header button:hover {
-  color: var(--txt);
-  background: var(--raise-2);
+  color: #fff;
+  background: rgba(255, 255, 255, 0.18);
 }
 .rt-gloss p {
   margin: 0;
-  color: var(--sub);
+  color: #e6ecf7;
 }
 .rt-gloss p.none {
-  color: var(--muted);
+  color: #98a6be;
 }
 .rt-gloss footer {
   margin-top: 5px;

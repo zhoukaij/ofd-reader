@@ -153,6 +153,81 @@ GLOSSARY: tuple[tuple[str, str, str, str], ...] = (
     ),
 )
 
+POLICY_DOCS: dict[str, dict[str, str]] = {
+    "集中式饮用水水源地": {
+        "title": "中华人民共和国水污染防治法",
+        "docNo": "主席令第七十号（2017年修正）",
+        "issuer": "全国人民代表大会常务委员会",
+        "effectiveDate": "2018-01-01",
+        "article": "第六十三条",
+        "excerpt": "国家建立饮用水水源保护区制度。饮用水水源保护区分为一级保护区和二级保护区；必要时，可以在饮用水水源保护区外围划定一定的区域作为准保护区。饮用水水源保护区的划定，由有关市、县人民政府提出划定方案，报省、自治区、直辖市人民政府批准。",
+    },
+    "一级保护区": {
+        "title": "中华人民共和国水污染防治法",
+        "docNo": "主席令第七十号（2017年修正）",
+        "issuer": "全国人民代表大会常务委员会",
+        "effectiveDate": "2018-01-01",
+        "article": "第六十五条",
+        "excerpt": "禁止在饮用水水源一级保护区内新建、改建、扩建与供水设施和保护水源无关的建设项目；已建成的与供水设施和保护水源无关的建设项目，由县级以上人民政府责令拆除或者关闭。禁止在饮用水水源一级保护区内从事网箱养殖、旅游、游泳、垂钓或者其他可能污染饮用水水体的活动。",
+    },
+    "二级保护区": {
+        "title": "中华人民共和国水污染防治法",
+        "docNo": "主席令第七十号（2017年修正）",
+        "issuer": "全国人民代表大会常务委员会",
+        "effectiveDate": "2018-01-01",
+        "article": "第六十六条",
+        "excerpt": "禁止在饮用水水源二级保护区内新建、改建、扩建排放污染物的建设项目；已建成的排放污染物的建设项目，由县级以上人民政府责令拆除或者关闭。在饮用水水源二级保护区内从事网箱养殖、旅游等活动的，应当按照规定采取措施，防止污染饮用水水体。",
+    },
+    "一源一档": {
+        "title": "全国集中式饮用水水源地环境保护专项行动方案",
+        "docNo": "环环监〔2018〕25号",
+        "issuer": "生态环境部、水利部",
+        "effectiveDate": "2018-03-23",
+        "article": "排查整治台账要求",
+        "excerpt": "各地要逐一建立集中式饮用水水源地环境问题清单和“一源一档”工作台账，全面归集保护区划定批复、界标警示牌设置、一级二级保护区内排污口与违建项目整治进展、日常巡查及水质监测档案，实现问题动态清零与长效管护。",
+    },
+    "挂牌督办": {
+        "title": "环境违法案件挂牌督办管理办法",
+        "docNo": "环办〔2009〕117号",
+        "issuer": "原环境保护部（现生态环境部）",
+        "effectiveDate": "2009-09-25",
+        "article": "第二条、第八条",
+        "excerpt": "挂牌督办是指环境保护行政主管部门对违反环保法律法规、严重污染环境或存在重大环境隐患的案件，公开提出督办要求，限期责令下级部门或责任单位办理并向社会公开结果。被挂牌督办的单位未按期完成整改的，应当依法依规追究相关责任。",
+    },
+    "排污口": {
+        "title": "国务院办公厅关于加强入河入海排污口监督管理工作的实施意见",
+        "docNo": "国办函〔2022〕17号",
+        "issuer": "国务院办公厅",
+        "effectiveDate": "2022-01-29",
+        "article": "总体要求与分类整治",
+        "excerpt": "坚持有口皆查、应查尽查，摸清入河入海排污口底数并建立台账。按照“依法取缔一批、清理合并一批、规范整治一批”原则，严禁在饮用水水源保护区内设置排污口，对非法设置的排污口坚决依法封堵取缔。",
+    },
+    "河长制": {
+        "title": "关于全面推行河长制的意见",
+        "docNo": "厅字〔2016〕42号",
+        "issuer": "中共中央办公厅、国务院办公厅",
+        "effectiveDate": "2016-12-11",
+        "article": "主要任务",
+        "excerpt": "全面建立省、市、县、乡四级河长体系，各级河长负责组织领导相应河湖的管理和保护工作，包括水资源保护、水域岸线管理、水污染防治、水环境治理等，牵头组织对侵占河道、围垦湖泊、非法排污等突出问题依法进行清理整治。",
+    },
+    "双人办案": {
+        "title": "中华人民共和国行政处罚法 / 生态环境行政处罚办法",
+        "docNo": "生态环境部令第30号",
+        "issuer": "全国人大常委会 / 生态环境部",
+        "effectiveDate": "2023-07-01",
+        "article": "第四十二条 / 第二十一条",
+        "excerpt": "行政处罚应当由具有行政执法资格的执法人员实施。执法人员不得少于两人，法律另有规定的除外。执法人员在调查或者进行检查时，应当主动向当事人或者有关人员出示执法证件。",
+    },
+    "面源污染": {
+        "title": "农业面源污染治理与监督指导实施方案（试行）",
+        "docNo": "环办土壤〔2021〕8号",
+        "issuer": "生态环境部、农业农村部",
+        "effectiveDate": "2021-03-19",
+        "article": "重点任务",
+        "excerpt": "加强饮用水水源保护区等重点流域区域农业面源污染防治，推进化肥农药减量增效、畜禽粪污资源化利用和农田退水生态拦截，防止分散式农业和农村生活污染影响水体环境质量。",
+    },
+}
+
 CITATION_RE = re.compile(r"《([^》]{2,32})》")
 DOCNO_RE = re.compile(r"([\u4e00-\u9fa5]{1,10}[〔\[]\d{4}[〕\]]\s*\d{1,4}\s*号)")
 
@@ -1273,4 +1348,95 @@ def explain_term(paragraphs: Iterable[Any], term: str, context: str = "") -> dic
         "ok": False, "term": word, "gloss": "", "source": "none",
         "near": near,
         "note": "词典未收录。配置模型或接入知识库后可查语境释义。" if not near else "词典未收录，可参考相近词条。",
+    }
+
+
+def get_policy_detail(
+    term: str,
+    policy_source: str = "",
+    paragraphs: Iterable[Any] | None = None,
+) -> dict[str, Any]:
+    """返回注释所对应的政策原文件摘要与核心条款原文。"""
+    word = (term or "").strip()
+    src = (policy_source or "").strip()
+    blocks = _norm_blocks(paragraphs or [])
+
+    # 1) 本文明确界定：直接回查本文对应段落
+    if src.startswith("本文第") and blocks:
+        m = re.search(r"第\s*(\d+)\s*段", src)
+        p_idx = int(m.group(1)) - 1 if m else -1
+        if 0 <= p_idx < len(blocks):
+            return {
+                "ok": True,
+                "kind": "internal",
+                "term": word,
+                "title": f"当前公文 · 第 {p_idx + 1} 段原文界定",
+                "docNo": "当前审阅公文",
+                "issuer": "发文机关",
+                "effectiveDate": "",
+                "article": f"第 {p_idx + 1} 段",
+                "excerpt": blocks[p_idx][1],
+                "p": p_idx,
+            }
+
+    # 2) 本地权威政策原文库命中
+    for key, doc in POLICY_DOCS.items():
+        if key == word or key in word or word in key or (src and doc["title"] in src):
+            return {
+                "ok": True,
+                "kind": "policy",
+                "term": word or key,
+                **doc,
+            }
+
+    # 3) 已配置模型时，实时检索生成政策原文条款摘录
+    provider, _ = create_provider()
+    if provider is not None and (word or src):
+        try:
+            res = provider.chat(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "你是政务法规检索助手。请根据提供的政策词条与来源线索，输出其所依据的真实公开政策文件信息与核心条款原文摘录，严格输出 JSON：\n"
+                            '{"title": "文件或法律全称", "docNo": "发文字号或施行版本", "issuer": "发布机关", "effectiveDate": "施行或印发日期", "article": "相关条款或章节", "excerpt": "核心条款原文或权威要点摘录(80~180字)"}'
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"词条：{word}\n来源线索：{src}",
+                    },
+                ],
+                temperature=0.1,
+                max_tokens=450,
+            )
+            raw = (res.content or "").strip()
+            if raw.startswith("```"):
+                raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.S).strip()
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict) and parsed.get("excerpt"):
+                return {
+                    "ok": True,
+                    "kind": "policy",
+                    "term": word,
+                    "title": str(parsed.get("title") or src or word),
+                    "docNo": str(parsed.get("docNo") or "公开政策文件"),
+                    "issuer": str(parsed.get("issuer") or "相关部门"),
+                    "effectiveDate": str(parsed.get("effectiveDate") or ""),
+                    "article": str(parsed.get("article") or "相关条款"),
+                    "excerpt": str(parsed.get("excerpt") or ""),
+                }
+        except Exception:
+            pass
+
+    return {
+        "ok": True,
+        "kind": "hint",
+        "term": word,
+        "title": src or f"关于「{word}」的政策依据",
+        "docNo": "暂无本地原文全文",
+        "issuer": "待接入外部法规库",
+        "effectiveDate": "",
+        "article": "",
+        "excerpt": f"当前标注来源为「{src or '语境归纳'}」。本地暂未缓存该文件的完整正文，可接入单位法规知识库或联网检索核对全文。",
     }

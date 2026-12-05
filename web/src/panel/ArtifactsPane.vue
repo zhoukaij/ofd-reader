@@ -63,26 +63,69 @@ const paragraphs = computed<ParagraphIn[]>(() =>
   docStore.blocks.map((b) => ({ k: b.k, t: blockText(b) })),
 )
 
-/* ---------------- 加载 ---------------- */
+/* ---------------- 加载与本地缓存 ---------------- */
 
+const CACHE_KEY = 'xiyue.artifacts.v1'
+let loadedSig = ''
 let timer = 0
+
+function docSig(): string {
+  const list = paragraphs.value
+  if (!list.length) return ''
+  return `${list.length}:${list[0].t.slice(0, 32)}:${list[list.length - 1].t.slice(0, 24)}`
+}
+
+function readCache(sig: string): ReaderArtifacts | null {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { sig?: string; res?: ReaderArtifacts }
+    if (parsed?.sig === sig && parsed.res?.ok) return parsed.res
+  } catch {
+    // 坏缓存直接忽略
+  }
+  return null
+}
+
+function writeCache(sig: string, res: ReaderArtifacts): void {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ sig, res }))
+  } catch {
+    // 忽略配额限制
+  }
+}
+
+function applyResult(sig: string, res: ReaderArtifacts): void {
+  loadedSig = sig
+  data.value = res
+  /* 术语角标由舞台引擎画：只有它知道每个字现在排在哪一页、哪个坐标。
+     不打开阅读器也先存着 —— 引擎会留到纸面建好再补画。 */
+  window.dispatchEvent(new CustomEvent('xiyue:terms', { detail: res.terms }))
+  if (!openNode.value && res.timeline.length) openNode.value = res.timeline[0].key
+}
 
 function schedule(): void {
   window.clearTimeout(timer)
-  timer = window.setTimeout(() => void load(), 280)
+  timer = window.setTimeout(() => void load(false), 280)
 }
 
-async function load(): Promise<void> {
+async function load(force = false): Promise<void> {
   if (!paragraphs.value.length) return
+  const sig = docSig()
+  if (!force) {
+    if (data.value && loadedSig === sig) return
+    const cached = readCache(sig)
+    if (cached) {
+      applyResult(sig, cached)
+      return
+    }
+  }
   loading.value = true
   error.value = ''
   try {
     const res = await api.reader.artifacts(paragraphs.value, docStore.name || 'doc-001')
-    data.value = res
-    /* 术语角标由舞台引擎画：只有它知道每个字现在排在哪一页、哪个坐标。
-       不打开阅读器也先存着 —— 引擎会留到纸面建好再补画。 */
-    window.dispatchEvent(new CustomEvent('xiyue:terms', { detail: res.terms }))
-    if (!openNode.value && res.timeline.length) openNode.value = res.timeline[0].key
+    applyResult(sig, res)
+    writeCache(sig, res)
   } catch (e) {
     error.value = (e as Error).message || '产物服务未响应'
     data.value = null
@@ -163,6 +206,10 @@ function sourceLabel(src: TermNote['source']): string {
   if (src === 'llm') return '语境释义'
   if (src === 'manual') return '人工标注'
   return '词典'
+}
+
+function openPolicy(t: TermNote): void {
+  window.dispatchEvent(new CustomEvent('xiyue:policy', { detail: { term: t.term, policySource: t.policySource || '' } }))
 }
 
 /* ---------------- 检索 ---------------- */
@@ -256,7 +303,7 @@ watch(() => paragraphs.value.length, (n) => {
     <p v-if="loading && !data" class="art-hint">正在解析原文…</p>
     <div v-else-if="error" class="art-err">
       <p>{{ error }}</p>
-      <button type="button" @click="load">重试</button>
+      <button type="button" @click="load(true)">重试</button>
     </div>
 
     <template v-else-if="data">
@@ -264,6 +311,9 @@ watch(() => paragraphs.value.length, (n) => {
         <span>{{ data.stats.chars }} 字</span>
         <span>{{ data.stats.paragraphs }} 段</span>
         <i>点按条目可定位文稿</i>
+        <button type="button" class="art-re" :disabled="loading" title="重新解析文稿产物" @click="load(true)">
+          {{ loading ? '…' : '↻' }}
+        </button>
       </p>
 
       <!-- 要点 -->
@@ -414,7 +464,10 @@ watch(() => paragraphs.value.length, (n) => {
               <span class="src">{{ sourceLabel(t.source) }}</span>
             </header>
             <p>{{ t.gloss }}</p>
-            <div v-if="t.policySource" class="art-term-src">依据：{{ t.policySource }}</div>
+            <div v-if="t.policySource" class="art-term-src">
+              <span>依据：{{ t.policySource }}</span>
+              <button type="button" class="art-pol-btn" @click.stop="openPolicy(t)">查看原文件 ↗</button>
+            </div>
           </article>
         </section>
       </template>

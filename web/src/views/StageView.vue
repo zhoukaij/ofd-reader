@@ -7,6 +7,7 @@ import ReadingTools from '@/components/ReadingTools.vue'
 import NoteTip from '@/components/NoteTip.vue'
 import AnnoBar from '@/components/AnnoBar.vue'
 import ContextMenu from '@/components/ContextMenu.vue'
+import PolicyModal from '@/components/PolicyModal.vue'
 import Panel from '@/panel/Panel.vue'
 import { useDocStore, type Scene } from '@/stores/doc'
 import { blockText } from '@/lib/gongwen'
@@ -388,6 +389,7 @@ onBeforeUnmount(() => {
   <ReadingTools />
   <!-- 纸面记号的就近预览（批注 / 术语）：永远压在纸上，所以不跟随舞台的暗场令牌 -->
   <NoteTip />
+  <PolicyModal />
 
   <!-- 示例正文可以默认就位，但没编排过就只摆纸不出戏。
        大空态只在真的没有正文时出现；只有正文、没有剧本时，一条窄状态条就够，

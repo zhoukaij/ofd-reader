@@ -918,7 +918,7 @@ body.reading #gauge{ display:none }
    压暗挂在纸（.sheet.para-focus）上、用 .cur 排除当前段，而不是给每个
    非当前段算一遍 —— 段落跨行、跨 seg，逐节点算必然漏。 */
 .sheet.para-focus .seg{transition:opacity .22s ease}
-.sheet.para-focus .seg:not(.cur){opacity:.40}
+.sheet.para-focus .seg:not(.cur){opacity:1}
 .sheet.para-focus .seg.cur{opacity:1}
 
 /* 语义信息放在顶栏，不悬在纸上 —— 任何浮层压正文都是错的 */

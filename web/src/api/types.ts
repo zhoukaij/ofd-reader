@@ -407,3 +407,16 @@ export interface GlossResult {
   near?: string[]
   note: string
 }
+
+export interface PolicyDetail {
+  ok: boolean
+  kind: 'policy' | 'internal' | 'hint'
+  term: string
+  title: string
+  docNo: string
+  issuer: string
+  effectiveDate: string
+  article: string
+  excerpt: string
+  p?: number
+}

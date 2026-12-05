@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import config, prompt_store
-from .artifacts import build_artifacts, explain_term, search_document
+from .artifacts import build_artifacts, explain_term, get_policy_detail, search_document
 from .artifacts import config as artifacts_config
 from .pipeline import jobs, revisions, spec
 from .llm.presets import list_presets
@@ -118,6 +118,12 @@ class ReaderGlossIn(ReaderIn):
     context: str = Field(default="", description="上下文句子，暂未参与匹配，留给后续模型释义")
 
 
+class ReaderPolicyIn(BaseModel):
+    paragraphs: list[ParagraphIn] = Field(default_factory=list)
+    term: str = ""
+    policySource: str = ""
+
+
 class CommandIn(BaseModel):
     docId: str = "doc-001"
     docType: str = ""
@@ -156,6 +162,12 @@ def reader_search(payload: ReaderSearchIn) -> dict:
 def reader_gloss(payload: ReaderGlossIn) -> dict:
     paras = [p.model_dump() for p in payload.paragraphs]
     return {"ok": True, **explain_term(paras, payload.term, context=payload.context)}
+
+
+@app.post("/api/reader/policy", summary="查询注释对应的政策原文件与条款摘录")
+def reader_policy(payload: ReaderPolicyIn) -> dict:
+    paras = [p.model_dump() for p in payload.paragraphs]
+    return get_policy_detail(payload.term, policy_source=payload.policySource, paragraphs=paras)
 
 
 # ---------------- 基础信息 ----------------
